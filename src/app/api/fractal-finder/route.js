@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fetchBinanceKlines } from '@/lib/pivotEngine';
-import { runFractalFinder, FRACTAL_ENGINE_VERSION } from '@/lib/fractalEngine';
+import { runFractalFinder, runWeeklyOpen7dStudy, FRACTAL_ENGINE_VERSION } from '@/lib/fractalEngine';
 import fs from 'fs';
 import path from 'path';
 
@@ -54,12 +54,15 @@ async function runScan(key, opts) {
   if (inFlightMap.has(key)) return inFlightMap.get(key);
   const promise = (async () => {
     const candles = await fetchBinanceKlines(opts.symbol, opts.interval, opts.limit);
-    const result = runFractalFinder(candles, {
-      windowLen: opts.windowLen,
-      forwardLen: opts.forwardLen,
-      k: opts.k,
-      interval: opts.interval,
-    });
+    const result =
+      opts.interval === '1d' && opts.windowLen === 7
+        ? runWeeklyOpen7dStudy(candles, { lookbackYears: 3, topK: 6 })
+        : runFractalFinder(candles, {
+            windowLen: opts.windowLen,
+            forwardLen: opts.forwardLen,
+            k: opts.k,
+            interval: opts.interval,
+          });
     const withMeta = { ...result, lastUpdated: Date.now(), symbol: opts.symbol };
     persistKey(key, withMeta);
     return withMeta;

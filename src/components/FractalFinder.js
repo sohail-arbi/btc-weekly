@@ -229,7 +229,7 @@ function MatchCard({ match, rank, currentNormed }) {
 
 // ─── Consensus Bar ───────────────────────────────────────────────────────────
 
-function ConsensusBar({ forwardStats, forwardLen, unit = 'D' }) {
+function ConsensusBar({ forwardStats, forwardLen, unit = 'D', isCohort = false }) {
   if (!forwardStats) return null;
   const { bullishPct, bearishPct, medianForwardClose, meanDrawdown, maxUpside, n } = forwardStats;
 
@@ -239,7 +239,9 @@ function ConsensusBar({ forwardStats, forwardLen, unit = 'D' }) {
       borderRadius: 8, padding: '12px 14px', marginBottom: 14,
     }}>
       <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', fontWeight: 700, marginBottom: 8, letterSpacing: '0.08em' }}>
-        FORWARD CONSENSUS (NEXT {forwardLen}{unit}) — TOP {n} DISTINCT MATCHES
+        {isCohort
+          ? `NEXT 7 DAYS FROM TODAY — ALL ${n} SIMILAR WEEKS`
+          : `FORWARD CONSENSUS (NEXT ${forwardLen}${unit}) — TOP ${n} DISTINCT MATCHES`}
       </div>
 
       <div style={{ marginBottom: 10 }}>
@@ -443,9 +445,227 @@ function ProjectionSummaryCard({ forwardStats, forwardLen, unit = 'D' }) {
   );
 }
 
+// ─── 7D Weekly Open → Weekly Close 3-Year Cohort Card ────────────────────────
+
+function HoldSweepMiniBar({ holdPct, holdCount, total, holdLabel, sweepLabel }) {
+  const sweepPct = 100 - holdPct;
+  const sweepCount = Math.max(0, total - holdCount);
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', fontFamily: 'var(--font-mono)', marginBottom: 4, gap: 6 }}>
+        <span style={{ color: '#4ade80', fontWeight: 800 }}>
+          {holdPct}% {holdLabel} ({holdCount})
+        </span>
+        <span style={{ color: '#f87171', fontWeight: 800 }}>
+          {sweepPct}% {sweepLabel} ({sweepCount})
+        </span>
+      </div>
+      <div style={{ height: 8, background: '#1a1a28', borderRadius: 4, overflow: 'hidden', display: 'flex' }}>
+        <div style={{ width: `${holdPct}%`, background: '#22c55e', transition: 'width 0.4s' }} />
+        <div style={{ flex: 1, background: '#ef4444' }} />
+      </div>
+    </div>
+  );
+}
+
+function WeeklyOpen7dSummary({ data }) {
+  const [showAllWeeks, setShowAllWeeks] = useState(false);
+
+  if (!data?.cohortStats) return null;
+  const { current, cohortStats, matchingWeeks } = data;
+  const { matchedCount, totalWeeksScanned, criteriaLabel, restOfWeek, nextWeek, combos } = cohortStats;
+
+  return (
+    <div style={{ marginBottom: 14 }}>
+      {/* Header banner explaining the 3Y cohort */}
+      <div style={{
+        background: '#090b16', border: '1px solid #38bdf840',
+        borderRadius: 8, padding: '12px 14px', marginBottom: 12,
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+          <span style={{ color: '#38bdf8', fontSize: '0.74rem', fontFamily: 'var(--font-mono)', fontWeight: 800, letterSpacing: '0.06em' }}>
+            LAST 3 YEARS WEEKLY SCAN · {matchedCount} OF {totalWeeksScanned} WEEKS MATCHED
+          </span>
+          <span style={{ color: '#9ca3af', fontSize: '0.7rem', fontFamily: 'var(--font-mono)' }}>
+            Active: Mon {current.startDate} → {current.weekdayLabel} (Day {current.daysElapsed}/7)
+          </span>
+        </div>
+
+        <div style={{ color: '#d1d5db', fontSize: '0.78rem', lineHeight: 1.5, marginBottom: 8 }}>
+          {criteriaLabel}. Weekly Open: <strong style={{ color: '#ffffff' }}>{fmtPrice(current.openPrice)}</strong> ·{' '}
+          Week High: <strong style={{ color: '#4ade80' }}>{fmtPrice(current.highPrice)}</strong> ({fmt(current.upsidePct, 1)}) ·{' '}
+          Week Low: <strong style={{ color: '#f87171' }}>{fmtPrice(current.lowPrice)}</strong> ({fmt(current.drawdownPct, 1)})
+        </div>
+
+        {/* Two side-by-side outcome cards: Rest of This Week + Following Week */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+          {/* Card 1: Rest of This Week (until Sunday Close) */}
+          <div style={{
+            background: '#060710', border: '1px solid #1e2236',
+            borderRadius: 7, padding: '11px 13px',
+          }}>
+            <div style={{ color: '#9ca3af', fontSize: '0.66rem', fontFamily: 'var(--font-mono)', fontWeight: 800, marginBottom: 8, letterSpacing: '0.06em' }}>
+              {restOfWeek.active
+                ? `REST OF THIS WEEK (NEXT ${restOfWeek.daysRemaining}D → SUN CLOSE)`
+                : 'BY SUNDAY WEEKLY CLOSE (FULL WEEK)'}
+            </div>
+
+            {restOfWeek.active && (
+              <>
+                <HoldSweepMiniBar
+                  holdPct={restOfWeek.lowHeldPct}
+                  holdCount={restOfWeek.lowHeldCount}
+                  total={matchedCount}
+                  holdLabel="Wk Low HELD"
+                  sweepLabel="Broke Lower"
+                />
+                <HoldSweepMiniBar
+                  holdPct={restOfWeek.highHeldPct}
+                  holdCount={restOfWeek.highHeldCount}
+                  total={matchedCount}
+                  holdLabel="Wk High HELD"
+                  sweepLabel="Swept Higher"
+                />
+              </>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4, borderTop: '1px solid #161829', fontSize: '0.72rem', fontFamily: 'var(--font-mono)', flexWrap: 'wrap' }}>
+              <span style={{ color: '#9ca3af' }}>
+                Sun Close: <strong style={{ color: restOfWeek.sunGreenPct >= 50 ? '#4ade80' : '#f87171' }}>
+                  {restOfWeek.sunGreenPct >= 50 ? `${restOfWeek.sunGreenPct}% Green` : `${restOfWeek.sunRedPct}% Red`}
+                </strong>
+              </span>
+              <span style={{ color: '#e5e7eb' }}>
+                Med Wk: <strong style={{ color: restOfWeek.medianFullWeekRet >= 0 ? '#4ade80' : '#f87171' }}>
+                  {fmt(restOfWeek.medianFullWeekRet, 1)} ({fmtPrice(restOfWeek.projectedSunCloseFromOpen)})
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          {/* Card 2: Next Mon-Sun Week (Follow-Through) */}
+          <div style={{
+            background: '#060710', border: '1px solid #1e2236',
+            borderRadius: 7, padding: '11px 13px',
+          }}>
+            <div style={{ color: '#38bdf8', fontSize: '0.66rem', fontFamily: 'var(--font-mono)', fontWeight: 800, marginBottom: 8, letterSpacing: '0.06em' }}>
+              FOLLOWING WEEK (NEXT MON–SUN)
+            </div>
+
+            <HoldSweepMiniBar
+              holdPct={nextWeek.lowHeldPct}
+              holdCount={nextWeek.lowHeldCount}
+              total={matchedCount}
+              holdLabel="Prior Low HELD"
+              sweepLabel="Low Swept"
+            />
+            <HoldSweepMiniBar
+              holdPct={nextWeek.highHeldPct}
+              holdCount={nextWeek.highHeldCount}
+              total={matchedCount}
+              holdLabel="High HELD"
+              sweepLabel="High Swept"
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4, borderTop: '1px solid #161829', fontSize: '0.72rem', fontFamily: 'var(--font-mono)', flexWrap: 'wrap' }}>
+              <span style={{ color: '#9ca3af' }}>
+                Next Wk: <strong style={{ color: nextWeek.bullPct >= 50 ? '#4ade80' : '#f87171' }}>
+                  {nextWeek.bullPct}% Green / {nextWeek.bearPct}% Red
+                </strong>
+              </span>
+              <span style={{ color: '#e5e7eb' }}>
+                Med: <strong style={{ color: nextWeek.medianRet >= 0 ? '#4ade80' : '#f87171' }}>
+                  {fmt(nextWeek.medianRet, 1)} ({fmtPrice(nextWeek.projectedCloseFromCmp)})
+                </strong>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Playbook Combinations strip */}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+          {[
+            { label: 'Low Held + High Swept (Reversal Up)', val: combos.bullReversalPct, color: '#4ade80' },
+            { label: 'High Held + Low Swept (Dump Cont.)', val: combos.bearBreakPct, color: '#f87171' },
+            { label: 'Inside Week (Both Held)', val: combos.insideWeekPct, color: '#38bdf8' },
+            { label: 'Outside Week (Both Swept)', val: combos.outsideSweepPct, color: '#facc15' },
+          ].map(({ label, val, color }) => (
+            <div key={label} style={{
+              background: '#05060c', border: '1px solid #1a1c2d',
+              borderRadius: 5, padding: '4px 9px',
+              fontSize: '0.67rem', fontFamily: 'var(--font-mono)',
+            }}>
+              <span style={{ color: '#9ca3af' }}>{label}: </span>
+              <strong style={{ color }}>{val}%</strong>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Expandable Full 3-Year Cohort Table */}
+      {matchingWeeks?.length > 0 && (
+        <div style={{ marginBottom: 12 }}>
+          <button
+            onClick={() => setShowAllWeeks((v) => !v)}
+            style={{
+              background: '#0a0a14', border: '1px solid #1e2236', borderRadius: 5,
+              color: '#9ca3af', fontSize: '0.72rem', fontFamily: 'var(--font-mono)',
+              padding: '6px 11px', cursor: 'pointer', fontWeight: 700,
+            }}
+          >
+            {showAllWeeks
+              ? `▾ Hide all ${matchingWeeks.length} matching weeks`
+              : `▸ View all ${matchingWeeks.length} matching weeks from last 3 years`}
+          </button>
+
+          {showAllWeeks && (
+            <div style={{
+              marginTop: 8, overflowX: 'auto',
+              background: '#070710', border: '1px solid #1e1e2e', borderRadius: 7, padding: 8,
+            }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.7rem', fontFamily: 'var(--font-mono)' }}>
+                <thead>
+                  <tr style={{ color: '#6b7280', borderBottom: '1px solid #1e1e2e', textAlign: 'left' }}>
+                    <th style={{ padding: '5px 8px' }}>Week (Mon → Sun)</th>
+                    <th style={{ padding: '5px 8px' }}>Match</th>
+                    <th style={{ padding: '5px 8px' }}>By {current.weekdayLabel}</th>
+                    <th style={{ padding: '5px 8px' }}>Sun Close</th>
+                    <th style={{ padding: '5px 8px' }}>Next Wk Low</th>
+                    <th style={{ padding: '5px 8px' }}>Next Wk High</th>
+                    <th style={{ padding: '5px 8px' }}>Next Wk %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {matchingWeeks.map((w) => (
+                    <tr key={w.startDate} style={{ borderBottom: '1px solid #131320' }}>
+                      <td style={{ padding: '5px 8px', color: '#e5e7eb' }}>{w.startDate} → {w.endDate}</td>
+                      <td style={{ padding: '5px 8px', color: '#38bdf8', fontWeight: 700 }}>{w.matchPct}%</td>
+                      <td style={{ padding: '5px 8px', color: w.retAtK >= 0 ? '#4ade80' : '#f87171' }}>{fmt(w.retAtK, 1)}</td>
+                      <td style={{ padding: '5px 8px', color: w.fullWeekRet >= 0 ? '#4ade80' : '#f87171', fontWeight: 700 }}>{fmt(w.fullWeekRet, 1)}</td>
+                      <td style={{ padding: '5px 8px', color: w.nextLowHeld ? '#4ade80' : '#f87171', fontWeight: 700 }}>
+                        {w.nextLowHeld ? 'HELD' : 'SWEPT'}
+                      </td>
+                      <td style={{ padding: '5px 8px', color: w.nextHighHeld ? '#9ca3af' : '#38bdf8', fontWeight: 700 }}>
+                        {w.nextHighHeld ? 'HELD' : 'SWEPT ↑'}
+                      </td>
+                      <td style={{ padding: '5px 8px', color: w.nextWeekRet >= 0 ? '#4ade80' : '#f87171', fontWeight: 700 }}>
+                        {fmt(w.nextWeekRet, 1)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-const DAILY_WINDOWS = [14, 21, 30, 45, 60];
+const DAILY_WINDOWS = [7, 14, 21, 30, 45, 60];
 const DAILY_FORWARDS = [14, 30];
 const WEEKLY_WINDOWS = [4, 8, 12, 20, 26];
 const WEEKLY_FORWARDS = [4, 8, 12, 20];
@@ -504,8 +724,10 @@ export default function FractalFinder() {
   };
 
   const handleWindowChange = (w) => {
+    const nextF = !isWeekly && w === 7 ? 7 : (!isWeekly && forwardLen === 7 ? 30 : forwardLen);
     setWindowLen(w);
-    handleLoad(false, interval, w, forwardLen);
+    if (nextF !== forwardLen) setForwardLen(nextF);
+    handleLoad(false, interval, w, nextF);
   };
 
   const handleForwardChange = (f) => {
@@ -531,7 +753,9 @@ export default function FractalFinder() {
             </div>
             <div style={{ color: '#6b7280', fontSize: '0.7rem', fontFamily: 'var(--font-mono)', marginTop: 1 }}>
               {data
-                ? `BTC ${data.interval === '1w' ? 'Weekly' : 'Daily'} · ${data.windowLen}${activeUnitLower} shape across ${data.historyBars || data.historyDays}${activeUnitLower} history (since ${data.historyStart}) · ${timeAgo(data.lastUpdated)}`
+                ? data.mode === '7d_weekly_open'
+                  ? `BTC Weekly Open→Close · Day ${data.current?.daysElapsed}/7 across ${data.totalWeeksScanned} weeks (3Y since ${data.historyStart}) · ${timeAgo(data.lastUpdated)}`
+                  : `BTC ${data.interval === '1w' ? 'Weekly' : 'Daily'} · ${data.windowLen}${activeUnitLower} shape across ${data.historyBars || data.historyDays}${activeUnitLower} history (since ${data.historyStart}) · ${timeAgo(data.lastUpdated)}`
                 : 'Loading…'}
             </div>
           </div>
@@ -604,24 +828,30 @@ export default function FractalFinder() {
           ))}
         </div>
 
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ color: '#6b7280', fontSize: '0.72rem', fontFamily: 'var(--font-mono)' }}>Next:</span>
-          {forwardChoices.map((f) => (
-            <button
-              key={f}
-              onClick={() => handleForwardChange(f)}
-              style={{
-                background: forwardLen === f ? '#152030' : '#0a0a12',
-                border: `1px solid ${forwardLen === f ? '#22c55e' : '#1e1e2e'}`,
-                borderRadius: 4, padding: '3px 10px',
-                color: forwardLen === f ? '#4ade80' : '#6b7280',
-                fontSize: '0.72rem', fontFamily: 'var(--font-mono)', fontWeight: 700, cursor: 'pointer',
-              }}
-            >
-              {f}{isWeekly ? 'w' : 'd'}
-            </button>
-          ))}
-        </div>
+        {isWeekly || windowLen !== 7 ? (
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ color: '#6b7280', fontSize: '0.72rem', fontFamily: 'var(--font-mono)' }}>Next:</span>
+            {forwardChoices.map((f) => (
+              <button
+                key={f}
+                onClick={() => handleForwardChange(f)}
+                style={{
+                  background: forwardLen === f ? '#152030' : '#0a0a12',
+                  border: `1px solid ${forwardLen === f ? '#22c55e' : '#1e1e2e'}`,
+                  borderRadius: 4, padding: '3px 10px',
+                  color: forwardLen === f ? '#4ade80' : '#6b7280',
+                  fontSize: '0.72rem', fontFamily: 'var(--font-mono)', fontWeight: 700, cursor: 'pointer',
+                }}
+              >
+                {f}{isWeekly ? 'w' : 'd'}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span style={{ color: '#38bdf8', fontSize: '0.7rem', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+            Mon Open → Sun Close · 3Y Scan
+          </span>
+        )}
       </div>
 
       {/* Error */}
@@ -645,7 +875,9 @@ export default function FractalFinder() {
             borderRadius: 7, padding: '10px 14px', marginBottom: 12,
           }}>
             <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', marginBottom: 6, letterSpacing: '0.08em' }}>
-              CURRENT PERIOD BEING MATCHED ({data.windowLen}{activeUnit})
+              {data.mode === '7d_weekly_open'
+                ? `ACTIVE WEEK BEING MATCHED (MON OPEN → ${data.current?.weekdayLabel?.toUpperCase()} · DAY ${data.current?.daysElapsed}/7)`
+                : `CURRENT PERIOD BEING MATCHED (${data.windowLen}${activeUnit})`}
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div style={{ color: '#e5e7eb', fontFamily: 'var(--font-mono)', fontSize: '0.84rem', fontWeight: 700 }}>
@@ -664,8 +896,16 @@ export default function FractalFinder() {
             </div>
           </div>
 
+          {/* 3-Year Weekly Open -> Close Study Card when in 7d mode */}
+          {data.mode === '7d_weekly_open' && <WeeklyOpen7dSummary data={data} />}
+
           {/* Consensus summary */}
-          <ConsensusBar forwardStats={data.forwardStats} forwardLen={data.forwardLen} unit={activeUnit} />
+          <ConsensusBar
+            forwardStats={data.forwardStats}
+            forwardLen={data.forwardLen}
+            unit={activeUnit}
+            isCohort={data.mode === '7d_weekly_open'}
+          />
 
           {/* Top matches */}
           <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', fontWeight: 700, marginBottom: 8, letterSpacing: '0.08em' }}>
