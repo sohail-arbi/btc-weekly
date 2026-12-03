@@ -16,6 +16,13 @@ function fmtPrice(n) {
   return '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 });
 }
 
+function fmtAge(hours) {
+  if (hours === null || hours === undefined) return '--';
+  if (hours < 24) return `${Math.round(hours)}h ago`;
+  const days = (hours / 24).toFixed(1).replace(/\.0$/, '');
+  return `${days}d (${Math.round(hours)}h) ago`;
+}
+
 function timeAgo(ms) {
   if (!ms) return '';
   const diff = Date.now() - ms;
@@ -25,272 +32,399 @@ function timeAgo(ms) {
   return `${Math.floor(mins / 60)}h ago`;
 }
 
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-function BigStat({ value, label, color = '#ffffff', sublabel }) {
-  return (
-    <div style={{
-      background: '#0a0a12', border: '1px solid #1e1e2e',
-      borderRadius: 6, padding: '10px 14px', marginBottom: 8,
-    }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '1.4rem', fontWeight: 800, color, fontFamily: 'var(--font-mono)', lineHeight: 1 }}>
-          {value}
-        </span>
-        <span style={{ color: '#9ca3af', fontSize: '0.76rem', fontFamily: 'var(--font-mono)' }}>{label}</span>
-      </div>
-      {sublabel && (
-        <div style={{ color: '#6b7280', fontSize: '0.68rem', fontFamily: 'var(--font-mono)', marginTop: 3 }}>
-          {sublabel}
-        </div>
-      )}
-    </div>
-  );
+function getVerdictMeta(verdict, isHigh) {
+  if (verdict === 'WEAK') {
+    return {
+      badge: isHigh ? 'WEAK HIGH · LIKELY SWEPT' : 'WEAK LOW · LIKELY SWEPT',
+      shortBadge: 'LIKELY SWEPT',
+      color: '#ef4444',
+      bg: '#1c0b0e',
+    };
+  }
+  if (verdict === 'STRONG') {
+    return {
+      badge: isHigh ? 'STRONG HIGH · LIKELY HOLDS' : 'STRONG LOW · LIKELY HOLDS',
+      shortBadge: 'LIKELY HOLDS',
+      color: '#22c55e',
+      bg: '#091c12',
+    };
+  }
+  return {
+    badge: '50 / 50 · WAIT FOR CONFIRMATION',
+    shortBadge: '50 / 50',
+    color: '#facc15',
+    bg: '#1c1808',
+  };
 }
 
-function TimingBuckets({ buckets, totalSwept }) {
-  if (!buckets || !totalSwept) return null;
-  const entries = [
-    { key: 'lt6h', label: '< 6h', color: '#ef4444' },
-    { key: '6to12h', label: '6–12h', color: '#f97316' },
-    { key: '12to30h', label: '12–30h', color: '#facc15' },
-    { key: 'gt30h', label: '> 30h', color: '#38bdf8' },
-  ];
-  return (
-    <div style={{ marginTop: 6 }}>
-      <div style={{ color: '#6b7280', fontSize: '0.66rem', fontFamily: 'var(--font-mono)', marginBottom: 6, letterSpacing: '0.08em' }}>
-        SWEEP TIMING BREAKDOWN
-      </div>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {entries.map(({ key, label, color }) => {
-          const count = buckets[key] || 0;
-          const pct = totalSwept > 0 ? Math.round((count / totalSwept) * 100) : 0;
-          return (
-            <div key={key} style={{
-              flex: '1 1 68px',
-              background: '#0a0a12', border: `1px solid ${color}30`,
-              borderRadius: 5, padding: '6px 9px', textAlign: 'center',
-            }}>
-              <div style={{ color, fontSize: '1rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
-                {count}
-              </div>
-              <div style={{ color: '#9ca3af', fontSize: '0.64rem', fontFamily: 'var(--font-mono)' }}>{label}</div>
-              <div style={{ color: '#6b7280', fontSize: '0.6rem', fontFamily: 'var(--font-mono)' }}>{pct}% of sweeps</div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+function buildPlainVerdict({ isHigh, pivot, summary, simStats, currentPrice }) {
+  if (!summary || summary.sweepChance === null) {
+    return 'Not enough historical pivots yet to score this level.';
+  }
+
+  const { verdict, sweepChance, holdChance, standingSample, standingSwept, standingHeld, survivedEarly30h, hoursLeftIn30h } = summary;
+  const pivotName = isHigh ? 'high' : 'low';
+  const lvl = fmtPrice(pivot?.price);
+  const cmpGap = pivot?.price && currentPrice
+    ? Math.abs(((pivot.price - currentPrice) / currentPrice) * 100).toFixed(1)
+    : null;
+
+  if (verdict === 'WEAK') {
+    const action = isHigh
+      ? `Avoid blind shorting before ${lvl} gets swept (or wait for a clear rejection).`
+      : `Be careful buying blind right above ${lvl} — wait for a sweep below or strong reclaim first.`;
+    return `Out of ${standingSample} similar BTC ${pivotName}s still standing at this age, ${standingSwept} got swept (${sweepChance}%) and only ${standingHeld} held. ${action}`;
+  }
+
+  if (verdict === 'STRONG') {
+    const timingNote =
+      !survivedEarly30h && simStats?.earlySweptCount > 0
+        ? ` Note: it is still inside the first 30h danger zone (${hoursLeftIn30h}h left).`
+        : survivedEarly30h
+          ? ' It already survived the early 30h danger window.'
+          : '';
+    const action = isHigh
+      ? `Hold odds are ${holdChance}% (${standingHeld} of ${standingSample} held). Bias favors downside targets while below ${lvl}${cmpGap ? ` (${cmpGap}% above BTC)` : ''}.`
+      : `Hold odds are ${holdChance}% (${standingHeld} of ${standingSample} held). Higher chance this floor stays intact above ${lvl}.`;
+    return `${action}${timingNote}`;
+  }
+
+  return `Mixed odds right now: ${standingSwept} swept vs ${standingHeld} held (${sweepChance}% sweep / ${holdChance}% hold out of ${standingSample} similar ${pivotName}s). Wait for confirmation before sizing in.`;
 }
 
-function TargetGrid({ title, targets, isHigh }) {
-  if (!targets) return null;
-  const rows = isHigh
-    ? [
-        { pct: 80, label: '80% Low Target', price: targets.target80pct, delta: -targets.decline80, color: '#facc15' },
-        { pct: 50, label: '50% Low Target', price: targets.target50pct, delta: -targets.decline50, color: '#fb923c' },
-        { pct: 20, label: '20% Low Target', price: targets.target20pct, delta: -targets.decline20, color: '#ef4444' },
-      ]
-    : [
-        { pct: 80, label: '80% High Target', price: targets.target80pct, delta: targets.gain80, color: '#38bdf8' },
-        { pct: 50, label: '50% High Target', price: targets.target50pct, delta: targets.gain50, color: '#4ade80' },
-        { pct: 20, label: '20% High Target', price: targets.target20pct, delta: targets.gain20, color: '#22c55e' },
-      ];
+// ─── Overview Selector Strip (High vs Low at a Glance) ────────────────────────
 
-  return (
-    <div style={{
-      background: '#0a0a14', border: '1px solid #1e1e2a',
-      borderRadius: 6, padding: '10px 12px', marginBottom: 10,
-    }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-        <span style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', fontWeight: 700, letterSpacing: '0.08em' }}>
-          {title}
-        </span>
-        <span style={{ color: '#4b5563', fontSize: '0.62rem', fontFamily: 'var(--font-mono)' }}>
-          n = {targets.sampleSize} held pivots
-        </span>
-      </div>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {rows.map(({ pct, label, price, delta, color }) => (
-          <div key={pct} style={{
-            flex: '1 1 110px', background: '#0d0d1a', border: '1px solid #1e1e2e',
-            borderRadius: 5, padding: '7px 8px', textAlign: 'center',
-          }}>
-            <div style={{ color: '#9ca3af', fontSize: '0.62rem', fontFamily: 'var(--font-mono)', marginBottom: 2 }}>
-              {label}
-            </div>
-            <div style={{ color, fontSize: '0.86rem', fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
-              {fmtPrice(price)}
-            </div>
-            <div style={{ color: '#6b7280', fontSize: '0.62rem', fontFamily: 'var(--font-mono)' }}>
-              {fmt(delta, 1)} from pivot
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function PivotCard({ type, data, horizonDays }) {
-  if (!data) return null;
-  const { pivot, allStats, simStats, lowTargets, highTargets } = data;
+function OverviewCard({ type, data, active, onClick }) {
   const isHigh = type === 'high';
-  const accentColor = isHigh ? '#ef4444' : '#22c55e';
-  const icon = isHigh ? '▼' : '▲';
-  const label = isHigh ? 'Swing HIGH' : 'Swing LOW';
-  const sweepVerb = isHigh ? 'taken out above' : 'taken out below';
-
-  const sweepPctAll = allStats?.sweepPct;
-  const sweepPctSim = simStats?.sweepPct;
-  const totalAll = allStats?.total;
-  const totalSim = simStats?.total;
-  const swept = simStats?.swept;
+  const pivot = data?.pivot;
+  const summary = data?.summary;
+  const meta = getVerdictMeta(summary?.verdict, isHigh);
+  const sweepPct = summary?.sweepChance;
+  const holdPct = summary?.holdChance;
+  const mainPct = summary?.verdict === 'STRONG' ? holdPct : sweepPct;
 
   return (
-    <div style={{
-      background: '#080810', border: `1px solid ${accentColor}25`,
-      borderRadius: 8, padding: '14px 16px', marginBottom: 12,
-    }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{
-            width: 22, height: 22, background: accentColor + '20',
-            border: `1px solid ${accentColor}50`, borderRadius: 4,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '0.75rem', color: accentColor,
-          }}>{icon}</span>
-          <div>
-            <div style={{ color: '#e5e7eb', fontWeight: 700, fontSize: '0.88rem', fontFamily: 'var(--font-mono)' }}>
-              BTC {label}
-            </div>
-            <div style={{ color: '#6b7280', fontSize: '0.66rem', fontFamily: 'var(--font-mono)' }}>
-              {pivot?.date} · Age: {pivot?.ageHours}h · Reaction: {pivot?.reactionATR} ATR ({fmt(pivot?.reactionPct)})
-            </div>
-          </div>
-        </div>
+    <button
+      onClick={onClick}
+      style={{
+        flex: '1 1 240px',
+        textAlign: 'left',
+        background: active ? '#0d101b' : '#080810',
+        border: `1px solid ${active ? meta.color + '80' : '#1e1e2e'}`,
+        borderRadius: 8,
+        padding: '11px 14px',
+        cursor: 'pointer',
+        transition: 'border-color 0.15s',
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 6 }}>
+        <span style={{ color: isHigh ? '#f87171' : '#4ade80', fontSize: '0.7rem', fontFamily: 'var(--font-mono)', fontWeight: 700, letterSpacing: '0.06em' }}>
+          {isHigh ? '▼ NEAREST SWING HIGH' : '▲ NEAREST SWING LOW'}
+        </span>
         <span style={{
-          background: accentColor + '15', color: accentColor,
-          border: `1px solid ${accentColor}30`,
-          borderRadius: 4, padding: '3px 10px',
-          fontSize: '0.82rem', fontFamily: 'var(--font-mono)', fontWeight: 700,
+          background: meta.bg,
+          border: `1px solid ${meta.color}40`,
+          color: meta.color,
+          borderRadius: 4,
+          padding: '2px 7px',
+          fontSize: '0.64rem',
+          fontFamily: 'var(--font-mono)',
+          fontWeight: 800,
         }}>
+          {meta.shortBadge} {mainPct !== null && mainPct !== undefined ? `(${mainPct}%)` : ''}
+        </span>
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <span style={{ color: '#ffffff', fontSize: '1.12rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
           {fmtPrice(pivot?.price)}
         </span>
+        <span style={{ color: '#9ca3af', fontSize: '0.7rem', fontFamily: 'var(--font-mono)' }}>
+          {pivot?.distancePct !== undefined ? `${fmt(pivot.distancePct, 1)} vs BTC` : ''} · {fmtAge(pivot?.ageHours)}
+        </span>
       </div>
+    </button>
+  );
+}
 
-      {/* Universe counts */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
-        <div style={{ background: '#0d0d1a', border: '1px solid #1e1e2e', borderRadius: 5, padding: '8px 10px' }}>
-          <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', marginBottom: 2 }}>IF IT FAILS (SWEPT)</div>
-          <div style={{ color: '#ef4444', fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
-            {allStats?.swept ?? '--'}
+// ─── Simplified Main Pivot Card ──────────────────────────────────────────────
+
+function SimplePivotDetail({ type, data, currentPrice }) {
+  const [showExamples, setShowExamples] = useState(false);
+
+  if (!data || !data.pivot) {
+    return (
+      <div style={{ background: '#080810', border: '1px solid #1e1e2e', borderRadius: 8, padding: 20, color: '#6b7280', fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
+        No active pivot found for this timeframe.
+      </div>
+    );
+  }
+
+  const { pivot, summary, allStats, simStats, lowTargets, highTargets } = data;
+  const isHigh = type === 'high';
+  const meta = getVerdictMeta(summary?.verdict, isHigh);
+  const sweepPct = summary?.sweepChance ?? 50;
+  const holdPct = summary?.holdChance ?? 50;
+  const plainText = buildPlainVerdict({ isHigh, pivot, summary, simStats, currentPrice });
+
+  // Targets mapped cleanly for traders
+  const rawTargets = isHigh ? lowTargets : highTargets;
+  const targetItems = rawTargets
+    ? [
+        {
+          tier: 'CONSERVATIVE (80% HIT)',
+          price: rawTargets.target80pct,
+          fromPivot: isHigh ? -rawTargets.decline80 : rawTargets.gain80,
+          color: '#38bdf8',
+        },
+        {
+          tier: 'TYPICAL MEDIAN (50% HIT)',
+          price: rawTargets.target50pct,
+          fromPivot: isHigh ? -rawTargets.decline50 : rawTargets.gain50,
+          color: isHigh ? '#fb923c' : '#4ade80',
+        },
+        {
+          tier: 'EXTENDED (20% HIT)',
+          price: rawTargets.target20pct,
+          fromPivot: isHigh ? -rawTargets.decline20 : rawTargets.gain20,
+          color: isHigh ? '#ef4444' : '#22c55e',
+        },
+      ]
+    : [];
+
+  return (
+    <div style={{
+      background: '#080812',
+      border: `1px solid ${meta.color}35`,
+      borderRadius: 9,
+      padding: '16px 18px',
+      marginBottom: 12,
+    }}>
+      {/* 1. Hero Verdict */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ color: '#ffffff', fontSize: '1.35rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+              {fmtPrice(pivot.price)}
+            </span>
+            <span style={{ color: '#9ca3af', fontSize: '0.74rem', fontFamily: 'var(--font-mono)' }}>
+              ({fmt(pivot.distancePct, 1)} from BTC)
+            </span>
+            {pivot.isForming && (
+              <span style={{
+                background: '#1e1b2e', border: '1px solid #a855f750', color: '#c084fc',
+                borderRadius: 4, padding: '1px 7px', fontSize: '0.62rem', fontFamily: 'var(--font-mono)', fontWeight: 700,
+              }}>
+                FORMING PEAK
+              </span>
+            )}
           </div>
-          <div style={{ color: '#4b5563', fontSize: '0.62rem', fontFamily: 'var(--font-mono)' }}>
-            of {totalAll} pivots ({horizonDays}d window)
+          <div style={{ color: '#6b7280', fontSize: '0.7rem', fontFamily: 'var(--font-mono)', marginTop: 3 }}>
+            Formed {pivot.date} ({fmtAge(pivot.ageHours)}) · Bounced {fmt(pivot.reactionPct, 1)} so far
           </div>
         </div>
-        <div style={{ background: '#0d0d1a', border: '1px solid #1e1e2e', borderRadius: 5, padding: '8px 10px' }}>
-          <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', marginBottom: 2 }}>IF IT HOLDS</div>
-          <div style={{ color: '#22c55e', fontSize: '1.1rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
-            {allStats?.held ?? '--'}
-          </div>
-          <div style={{ color: '#4b5563', fontSize: '0.62rem', fontFamily: 'var(--font-mono)' }}>
-            of {totalAll} pivots held
-          </div>
+
+        <div style={{
+          background: meta.bg,
+          border: `1px solid ${meta.color}55`,
+          color: meta.color,
+          borderRadius: 6,
+          padding: '6px 12px',
+          fontSize: '0.76rem',
+          fontFamily: 'var(--font-mono)',
+          fontWeight: 800,
+          letterSpacing: '0.04em',
+        }}>
+          {meta.badge}
         </div>
       </div>
 
-      {/* Section: How often swept? */}
+      {/* Plain-English Takeaway Box */}
       <div style={{
-        background: '#0a0a14', border: '1px solid #1e1e2a',
-        borderRadius: 6, padding: '10px 12px', marginBottom: 10,
+        background: '#0c0e1a',
+        borderLeft: `3px solid ${meta.color}`,
+        borderRadius: '0 6px 6px 0',
+        padding: '10px 12px',
+        color: '#e5e7eb',
+        fontSize: '0.82rem',
+        lineHeight: 1.5,
+        marginBottom: 14,
       }}>
-        <div style={{ color: accentColor, fontSize: '0.65rem', fontFamily: 'var(--font-mono)', fontWeight: 700, marginBottom: 8, letterSpacing: '0.08em' }}>
-          HOW OFTEN WAS THE {isHigh ? 'HIGH' : 'LOW'} {sweepVerb.toUpperCase()}?
+        {plainText}
+      </div>
+
+      {/* 2. Single Hold vs Swept Probability Bar */}
+      <div style={{
+        background: '#0b0c16',
+        border: '1px solid #1e1e2e',
+        borderRadius: 7,
+        padding: '11px 13px',
+        marginBottom: 12,
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.78rem', marginBottom: 6 }}>
+          <span style={{ color: '#4ade80', fontWeight: 800 }}>
+            {holdPct}% HOLDS ({summary?.standingHeld ?? 0})
+          </span>
+          <span style={{ color: '#6b7280', fontSize: '0.66rem' }}>
+            {summary?.standingSample ?? 0} similar setups intact at {Math.round(pivot.ageHours)}h
+          </span>
+          <span style={{ color: '#f87171', fontWeight: 800 }}>
+            {sweepPct}% SWEPT ({summary?.standingSwept ?? 0})
+          </span>
         </div>
 
-        <BigStat
-          value={sweepPctAll !== null ? `${sweepPctAll}%` : '--'}
-          color={sweepPctAll > 60 ? '#ef4444' : '#facc15'}
-          label={`of all historical ${isHigh ? 'highs' : 'lows'} ${sweepVerb} later`}
-          sublabel={`${allStats?.swept} swept / ${allStats?.held} held · still standing at hour ${Math.round(pivot?.ageHours || 0)}: ${allStats?.stillStandingSweepPct ?? '--'}% swept later (${allStats?.stillStandingSweptCount ?? 0} of ${allStats?.stillStandingCount ?? 0})`}
-        />
+        <div style={{ height: 10, background: '#1a1a28', borderRadius: 5, overflow: 'hidden', display: 'flex' }}>
+          <div style={{ width: `${holdPct}%`, background: '#22c55e', transition: 'width 0.4s' }} />
+          <div style={{ flex: 1, background: '#ef4444' }} />
+        </div>
 
-        {totalSim > 0 && (
-          <BigStat
-            value={sweepPctSim !== null ? `${sweepPctSim}%` : '--'}
-            color={sweepPctSim > 60 ? '#ef4444' : '#facc15'}
-            label={`of structurally similar ${isHigh ? 'highs' : 'lows'} swept later`}
-            sublabel={`${swept} of ${totalSim} setups (${simStats?.matchedBy}) · standing at hour ${Math.round(pivot?.ageHours || 0)}: ${simStats?.stillStandingSweepPct ?? '--'}% swept (${simStats?.stillStandingSweptCount ?? 0} of ${simStats?.stillStandingCount ?? 0})`}
-          />
+        {allStats?.sweepPct !== null && (
+          <div style={{ color: '#6b7280', fontSize: '0.66rem', fontFamily: 'var(--font-mono)', marginTop: 6 }}>
+            Overall base rate across all {allStats.total} historical {isHigh ? 'highs' : 'lows'}: {allStats.holdPct}% held / {allStats.sweepPct}% swept.
+          </div>
         )}
       </div>
 
-      {/* Timing breakdown */}
-      {simStats?.timingBuckets && (
+      {/* 3. Simple 30-Hour Timing Window */}
+      {simStats && simStats.swept > 0 && (
         <div style={{
-          background: '#0a0a14', border: '1px solid #1e1e2a',
-          borderRadius: 6, padding: '10px 12px', marginBottom: 10,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+          gap: 8,
+          marginBottom: 12,
         }}>
-          <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', fontWeight: 700, marginBottom: 6, letterSpacing: '0.08em' }}>
-            WHEN WAS IT {isHigh ? 'SWEPT' : 'BREACHED'}? (TIMELINE SURVIVAL)
+          <div style={{
+            background: '#0b0c16',
+            border: `1px solid ${summary?.survivedEarly30h ? '#22c55e35' : '#facc1540'}`,
+            borderRadius: 7,
+            padding: '10px 12px',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+              <span style={{ color: '#9ca3af', fontSize: '0.66rem', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                FIRST 30H DANGER WINDOW
+              </span>
+              <span style={{
+                color: summary?.survivedEarly30h ? '#4ade80' : '#facc15',
+                fontSize: '0.64rem', fontFamily: 'var(--font-mono)', fontWeight: 800,
+              }}>
+                {summary?.survivedEarly30h ? 'SURVIVED ✓' : `${summary?.hoursLeftIn30h}H LEFT`}
+              </span>
+            </div>
+            <div style={{ color: '#e5e7eb', fontSize: '0.86rem', fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
+              {simStats.earlySweptCount} of {simStats.swept} sweeps happened in &lt; 30h
+            </div>
           </div>
-          <TimingBuckets buckets={simStats.timingBuckets} totalSwept={swept} />
+
           {simStats.post30hSweepPct !== null && (
             <div style={{
-              marginTop: 10, padding: '7px 10px',
-              background: simStats.post30hSweepPct < (sweepPctSim || 100) ? '#0d1f17' : '#14141e',
-              border: `1px solid ${simStats.post30hSweepPct < (sweepPctSim || 100) ? '#22c55e30' : '#2d2d3e'}`,
-              borderRadius: 5, color: simStats.post30hSweepPct < (sweepPctSim || 100) ? '#4ade80' : '#9ca3af',
-              fontSize: '0.73rem', fontFamily: 'var(--font-mono)',
+              background: '#0b0c16',
+              border: '1px solid #1e1e2e',
+              borderRadius: 7,
+              padding: '10px 12px',
             }}>
-              {simStats.earlySweptCount} of {swept} swept in first 30h → survive 30h &amp; sweep odds shift from{' '}
-              <strong>{sweepPctSim}%</strong> to <strong>{simStats.post30hSweepPct}%</strong> ({simStats.post30hSweptCount} of {simStats.post30hStandingCount} standing)
+              <div style={{ color: '#9ca3af', fontSize: '0.66rem', fontFamily: 'var(--font-mono)', fontWeight: 700, marginBottom: 4 }}>
+                IF IT SURVIVES PAST 30H
+              </div>
+              <div style={{ color: '#e5e7eb', fontSize: '0.86rem', fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
+                Hold odds become <span style={{ color: '#4ade80' }}>{100 - simStats.post30hSweepPct}%</span>
+                <span style={{ color: '#6b7280', fontSize: '0.72rem', fontWeight: 500 }}> ({simStats.post30hSweepPct}% swept later)</span>
+              </div>
             </div>
           )}
         </div>
       )}
 
-      {/* Probability Targets */}
-      {isHigh && lowTargets && (
-        <TargetGrid title="LOW TARGETS FOR HELD HIGHS" targets={lowTargets} isHigh={true} />
-      )}
-      {!isHigh && highTargets && (
-        <TargetGrid title="HIGH TARGETS FOR HELD LOWS" targets={highTargets} isHigh={false} />
-      )}
-
-      {/* Similar Cases Sample */}
-      {simStats?.cases?.length > 0 && (
+      {/* 4. Clear Targets If Pivot Holds */}
+      {targetItems.length > 0 && (
         <div style={{
-          background: '#0a0a14', border: '1px solid #1e1e2a',
-          borderRadius: 6, padding: '10px 12px',
+          background: '#0b0c16',
+          border: '1px solid #1e1e2e',
+          borderRadius: 7,
+          padding: '11px 13px',
+          marginBottom: 10,
         }}>
-          <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', fontWeight: 700, marginBottom: 8, letterSpacing: '0.08em' }}>
-            SIMILAR HISTORICAL {isHigh ? 'HIGHS' : 'LOWS'} ({simStats.cases.length} MOST RECENT)
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+            <span style={{ color: '#9ca3af', fontSize: '0.66rem', fontFamily: 'var(--font-mono)', fontWeight: 700, letterSpacing: '0.06em' }}>
+              IF THIS {isHigh ? 'HIGH' : 'LOW'} HOLDS — LIKELY {isHigh ? 'DOWNSIDE' : 'UPSIDE'} TARGETS
+            </span>
+            <span style={{ color: '#6b7280', fontSize: '0.64rem', fontFamily: 'var(--font-mono)' }}>
+              From {rawTargets.sampleSize} held {isHigh ? 'highs' : 'lows'}
+            </span>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {simStats.cases.map((c, idx) => {
-              const sweptCase = c.outcome === 'swept';
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
+            {targetItems.map(({ tier, price, fromPivot, color }) => {
+              const fromCmp = currentPrice ? ((price - currentPrice) / currentPrice) * 100 : null;
+              const alreadyHit = isHigh ? currentPrice <= price : currentPrice >= price;
               return (
-                <div key={`${c.date}-${idx}`} style={{
-                  background: '#0d0d1a',
-                  border: `1px solid ${sweptCase ? '#ef444425' : '#22c55e30'}`,
-                  borderRadius: 5, padding: '5px 8px',
-                  fontSize: '0.66rem', fontFamily: 'var(--font-mono)',
-                  display: 'flex', alignItems: 'center', gap: 6,
+                <div key={tier} style={{
+                  background: '#080810',
+                  border: '1px solid #1e1e2e',
+                  borderRadius: 6,
+                  padding: '8px 10px',
                 }}>
-                  <span style={{ color: '#9ca3af' }}>{c.date}</span>
-                  <span style={{ color: '#e5e7eb', fontWeight: 700 }}>{fmtPrice(c.price)}</span>
-                  <span style={{ color: sweptCase ? '#f87171' : '#4ade80', fontWeight: 700 }}>
-                    {sweptCase ? `SWEPT ${c.sweepHours}h` : `HELD +${c.maxFavorablePct}%`}
-                  </span>
+                  <div style={{ color: '#6b7280', fontSize: '0.6rem', fontFamily: 'var(--font-mono)', marginBottom: 3 }}>
+                    {tier}
+                  </div>
+                  <div style={{ color, fontSize: '0.98rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                    {fmtPrice(price)}
+                  </div>
+                  <div style={{ color: '#9ca3af', fontSize: '0.66rem', fontFamily: 'var(--font-mono)', marginTop: 2 }}>
+                    {alreadyHit ? 'Already reached ✓' : `${fmt(fromCmp, 1)} from BTC`}
+                    <span style={{ color: '#4b5563' }}> · {fmt(fromPivot, 1)} vs pivot</span>
+                  </div>
                 </div>
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* 5. Collapsible Recent Examples */}
+      {simStats?.cases?.length > 0 && (
+        <div>
+          <button
+            onClick={() => setShowExamples((v) => !v)}
+            style={{
+              background: 'transparent',
+              border: '1px solid #1e1e2e',
+              borderRadius: 5,
+              color: '#9ca3af',
+              fontSize: '0.7rem',
+              fontFamily: 'var(--font-mono)',
+              padding: '5px 10px',
+              cursor: 'pointer',
+            }}
+          >
+            {showExamples ? '▾ Hide past similar examples' : `▸ See ${simStats.cases.length} similar past ${isHigh ? 'highs' : 'lows'}`}
+          </button>
+
+          {showExamples && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {simStats.cases.map((c, idx) => {
+                const sweptCase = c.outcome === 'swept';
+                return (
+                  <div key={`${c.date}-${idx}`} style={{
+                    background: '#0b0c16',
+                    border: `1px solid ${sweptCase ? '#ef444428' : '#22c55e30'}`,
+                    borderRadius: 5,
+                    padding: '5px 9px',
+                    fontSize: '0.68rem',
+                    fontFamily: 'var(--font-mono)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}>
+                    <span style={{ color: '#6b7280' }}>{c.date}</span>
+                    <span style={{ color: '#e5e7eb', fontWeight: 700 }}>{fmtPrice(c.price)}</span>
+                    <span style={{ color: sweptCase ? '#f87171' : '#4ade80', fontWeight: 700 }}>
+                      {sweptCase ? `Swept in ${c.sweepHours}h` : `Held (+${c.maxFavorablePct}%)`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -356,13 +490,13 @@ export default function PivotFinder() {
               PIVOT FINDER
             </div>
             <div style={{ color: '#6b7280', fontSize: '0.7rem', fontFamily: 'var(--font-mono)', marginTop: 1 }}>
-              {data ? `BTC · ${data.interval.toUpperCase()} · ${data.candleCount} bars (since ${data.historyStart}) · ${timeAgo(data.lastUpdated)}` : 'Loading…'}
+              {data ? `BTC ${data.interval.toUpperCase()} · CMP ${fmtPrice(data.currentPrice)} · ${data.horizonDays}d look-ahead · ${timeAgo(data.lastUpdated)}` : 'Loading…'}
             </div>
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {['15m', '1h', '4h'].map((tf) => (
+          {['15m', '1h', '4h', '1d'].map((tf) => (
             <button
               key={tf}
               onClick={() => handleIntervalChange(tf)}
@@ -403,66 +537,39 @@ export default function PivotFinder() {
         </div>
       )}
 
-      {/* Loading skeleton */}
       {loading && !data && (
         <div style={{ textAlign: 'center', color: '#4b5563', padding: '40px 0', fontSize: '0.82rem', fontFamily: 'var(--font-mono)' }}>
-          Analysing pivots…
+          Scanning BTC swing highs &amp; lows…
         </div>
       )}
 
       {data && (
         <>
-          {/* ATR + Price context bar */}
-          <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-            {[
-              { label: 'BTC', value: fmtPrice(data.currentPrice), color: '#ffffff' },
-              { label: 'ATR(14)', value: fmtPrice(data.atr), color: '#9ca3af' },
-              { label: 'Horizon', value: `${data.horizonDays}d`, color: '#9ca3af' },
-              { label: 'Pivots', value: data.totalPivotsDetected, color: '#9ca3af' },
-            ].map(({ label, value, color }) => (
-              <div key={label} style={{
-                background: '#0a0a12', border: '1px solid #1e1e2e',
-                borderRadius: 5, padding: '4px 10px',
-                fontSize: '0.74rem', fontFamily: 'var(--font-mono)',
-              }}>
-                <span style={{ color: '#4b5563' }}>{label}: </span>
-                <span style={{ color }}>{value}</span>
-              </div>
-            ))}
+          {/* Both High & Low at a glance */}
+          <div style={{ display: 'flex', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
+            <OverviewCard
+              type="high"
+              data={data.high}
+              active={activeTab === 'high'}
+              onClick={() => setActiveTab('high')}
+            />
+            <OverviewCard
+              type="low"
+              data={data.low}
+              active={activeTab === 'low'}
+              onClick={() => setActiveTab('low')}
+            />
           </div>
 
-          {/* Tab switcher */}
-          <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-            {['high', 'low'].map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                style={{
-                  flex: 1, padding: '7px 0',
-                  background: activeTab === tab ? (tab === 'high' ? '#1a0808' : '#081a0a') : '#0a0a12',
-                  border: `1px solid ${activeTab === tab ? (tab === 'high' ? '#ef444440' : '#22c55e40') : '#1e1e2e'}`,
-                  borderRadius: 6, cursor: 'pointer',
-                  color: activeTab === tab ? (tab === 'high' ? '#ef4444' : '#22c55e') : '#6b7280',
-                  fontSize: '0.76rem', fontFamily: 'var(--font-mono)', fontWeight: 700,
-                  letterSpacing: '0.06em',
-                }}
-              >
-                {tab === 'high' ? '▼ Swing HIGH' : '▲ Swing LOW'}
-                {data[tab]?.pivot && (
-                  <span style={{ marginLeft: 6, opacity: 0.8 }}>
-                    {fmtPrice(data[tab].pivot.price)}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
+          {/* Focused Plain-English Analysis */}
+          <SimplePivotDetail
+            type={activeTab}
+            data={data[activeTab]}
+            currentPrice={data.currentPrice}
+          />
 
-          {/* Active pivot card */}
-          <PivotCard type={activeTab} data={data[activeTab]} horizonDays={data.horizonDays} />
-
-          {/* Disclaimer */}
           <div style={{ color: '#4b5563', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', marginTop: 8, lineHeight: 1.4 }}>
-            Based on {data.candleCount} × {data.interval} BTC candles ({data.horizonDays}-day forward sweep horizon). Historical probabilities do not guarantee future results.
+            Checks how often similar BTC {data.interval} swing highs/lows held vs got swept over the next {data.horizonDays} days. Click High or Low above to switch.
           </div>
         </>
       )}

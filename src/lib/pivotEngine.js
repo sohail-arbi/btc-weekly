@@ -8,9 +8,9 @@
  * 5. Returns overall + still-standing-at-age + post-30h survival odds & targets
  */
 
-export const PIVOT_ENGINE_VERSION = 3;
+export const PIVOT_ENGINE_VERSION = 4;
 
-const ALLOWED_INTERVALS = new Set(['15m', '1h', '4h', '1d']);
+const ALLOWED_INTERVALS = new Set(['15m', '1h', '4h', '1d', '1w']);
 
 function getIntervalMs(interval) {
   return {
@@ -18,6 +18,7 @@ function getIntervalMs(interval) {
     '1h': 3600000,
     '4h': 4 * 3600000,
     '1d': 86400000,
+    '1w': 7 * 86400000,
   }[interval] || 4 * 3600000;
 }
 
@@ -27,6 +28,7 @@ function defaultLookForward(interval) {
     '1h': 240,  // 10d
     '4h': 180,  // 30d
     '1d': 90,   // 90d
+    '1w': 52,   // 52w
   }[interval] || 180;
 }
 
@@ -46,7 +48,7 @@ async function fetchHostBatch(hostType, symbol, interval, limit, endTime) {
     url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${safeLimit}`;
     if (endTime) url += `&endTime=${endTime}`;
   } else if (hostType === 'bybit') {
-    const byInt = { '15m': '15', '1h': '60', '4h': '240', '1d': 'D' }[interval] || '240';
+    const byInt = { '15m': '15', '1h': '60', '4h': '240', '1d': 'D', '1w': 'W' }[interval] || '240';
     url = `https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${byInt}&limit=${safeLimit}`;
     if (endTime) url += `&end=${endTime}`;
   }
@@ -94,9 +96,11 @@ async function fetchHostBatch(hostType, symbol, interval, limit, endTime) {
 export async function fetchBinanceKlines(symbol = 'BTCUSDT', interval = '4h', limit = 1500) {
   const cleanSymbol = String(symbol || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const cleanInterval = ALLOWED_INTERVALS.has(interval) ? interval : '4h';
-  const targetLimit = Math.max(100, Math.min(Number(limit) || 1500, 3000));
+  const targetLimit = Math.max(50, Math.min(Number(limit) || 1500, 3000));
 
-  const hosts = ['fapi', 'vision', 'spot', 'bybit'];
+  // Spot history (vision/spot) extends back to 2017 for rich multi-cycle weekly fractals
+  const hosts = cleanInterval === '1w' ? ['vision', 'spot', 'fapi', 'bybit'] : ['fapi', 'vision', 'spot', 'bybit'];
+  const minAcceptable = cleanInterval === '1w' ? Math.min(120, targetLimit) : Math.min(200, targetLimit);
   let lastErr = null;
 
   for (const host of hosts) {
@@ -107,7 +111,14 @@ export async function fetchBinanceKlines(symbol = 'BTCUSDT', interval = '4h', li
 
       for (let page = 0; page < maxPages && byTimestamp.size < targetLimit; page++) {
         const remaining = targetLimit - byTimestamp.size;
-        const batch = await fetchHostBatch(host, cleanSymbol, cleanInterval, remaining, endTime);
+        const reqLimit = Math.min(remaining, host === 'fapi' ? 1500 : 1000);
+        let batch = [];
+        try {
+          batch = await fetchHostBatch(host, cleanSymbol, cleanInterval, reqLimit, endTime);
+        } catch (pageErr) {
+          if (byTimestamp.size > 0) break;
+          throw pageErr;
+        }
         if (!batch.length) break;
 
         let added = 0;
@@ -117,11 +128,11 @@ export async function fetchBinanceKlines(symbol = 'BTCUSDT', interval = '4h', li
             added++;
           }
         }
-        if (added === 0 || batch.length < 50) break;
+        if (added === 0 || batch.length < 50 || (host !== 'bybit' && batch.length < reqLimit)) break;
         endTime = batch[0].t - 1;
       }
 
-      if (byTimestamp.size >= Math.min(200, targetLimit)) {
+      if (byTimestamp.size >= minAcceptable) {
         const sorted = Array.from(byTimestamp.values()).sort((a, b) => a.t - b.t);
         return sorted.slice(-targetLimit);
       }
@@ -517,12 +528,40 @@ export async function runPivotAnalysis({
     emaSeries
   );
 
-  // Pick the most recent active (unswept 'open') pivot, else most recent historical pivot
+  // Pick the most recent active unswept pivot ('open'); if swept recently, track the current forming extreme
   const pickActivePivot = (type) => {
     const open = labelledPivots.filter((p) => p.type === type && p.outcome === 'open');
-    if (open.length > 0) return open[open.length - 1];
-    const all = labelledPivots.filter((p) => p.type === type);
-    return all[all.length - 1] || null;
+    if (open.length > 0) return { ...open[open.length - 1], isForming: false };
+
+    const sameType = labelledPivots.filter((p) => p.type === type);
+    const lastPivot = sameType[sameType.length - 1] || null;
+    const scanStart = lastPivot ? Math.max(0, lastPivot.idx + 1) : Math.max(0, candles.length - (leftBars + rightBars + 5));
+
+    if (scanStart < candles.length) {
+      let bestIdx = scanStart;
+      for (let i = scanStart + 1; i < candles.length; i++) {
+        if (type === 'high' ? candles[i].h >= candles[bestIdx].h : candles[i].l <= candles[bestIdx].l) {
+          bestIdx = i;
+        }
+      }
+      const bar = candles[bestIdx];
+      const localAtr = Math.max(1e-6, atrSeries[bestIdx] || atr);
+      const localEma = emaSeries[bestIdx] || bar.c;
+      const price = type === 'high' ? bar.h : bar.l;
+      return {
+        idx: bestIdx,
+        type,
+        price,
+        t: bar.t,
+        tClose: bar.tClose,
+        outcome: 'open',
+        localAtr,
+        extensionATR: parseFloat(((price - localEma) / localAtr).toFixed(2)),
+        isForming: true,
+      };
+    }
+
+    return lastPivot ? { ...lastPivot, isForming: false } : null;
   };
 
   const pivotHigh = pickActivePivot('high');
@@ -534,6 +573,7 @@ export async function runPivotAnalysis({
     const ageHours = parseFloat(((ageBars * intervalMs) / 3600000).toFixed(1));
     const reactionATR = parseFloat((Math.abs(currentPrice - pivot.price) / atr).toFixed(2));
     const reactionPct = parseFloat((((currentPrice - pivot.price) / pivot.price) * 100).toFixed(2));
+    const distancePct = parseFloat((((pivot.price - currentPrice) / currentPrice) * 100).toFixed(2));
 
     const allStats = allPivotsStats(pivot, labelledPivots, ageBars);
     const simStats = findSimilarPivots(pivot, labelledPivots, ageBars, toleranceATR);
@@ -541,6 +581,35 @@ export async function runPivotAnalysis({
       pivot.type === 'high' ? calcLowTargets(pivot, labelledPivots, candles, horizonBars) : null;
     const highTargets =
       pivot.type === 'low' ? calcHighTargets(pivot, labelledPivots, candles, horizonBars) : null;
+
+    // Select the single clearest live sweep probability for plain-English verdict
+    let primarySource = simStats;
+    let sweepChance = simStats.stillStandingSweepPct;
+    let standingSample = simStats.stillStandingCount;
+    let standingSwept = simStats.stillStandingSweptCount;
+
+    if (standingSample < 6) {
+      if (simStats.total >= 6 && simStats.sweepPct !== null) {
+        sweepChance = simStats.sweepPct;
+        standingSample = simStats.total;
+        standingSwept = simStats.swept;
+      } else {
+        primarySource = allStats;
+        sweepChance = allStats.stillStandingSweepPct ?? allStats.sweepPct;
+        standingSample = allStats.stillStandingCount || allStats.total;
+        standingSwept = allStats.stillStandingSweptCount ?? allStats.swept;
+      }
+    }
+
+    const holdChance = sweepChance !== null ? 100 - sweepChance : null;
+    const verdict =
+      sweepChance === null
+        ? 'NEUTRAL'
+        : sweepChance >= 60
+          ? 'WEAK'
+          : sweepChance <= 42
+            ? 'STRONG'
+            : 'NEUTRAL';
 
     return {
       pivot: {
@@ -550,6 +619,18 @@ export async function runPivotAnalysis({
         ageHours,
         reactionATR,
         reactionPct,
+        distancePct,
+      },
+      summary: {
+        verdict,
+        sweepChance,
+        holdChance,
+        standingSample,
+        standingSwept,
+        standingHeld: Math.max(0, standingSample - standingSwept),
+        usingSimilar: primarySource === simStats,
+        survivedEarly30h: ageHours >= 30,
+        hoursLeftIn30h: Math.max(0, parseFloat((30 - ageHours).toFixed(1))),
       },
       allStats,
       simStats,

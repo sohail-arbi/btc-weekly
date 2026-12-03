@@ -7,7 +7,7 @@
  * distinct historical market episodes, and projects 30-day targets from CMP.
  */
 
-export const FRACTAL_ENGINE_VERSION = 3;
+export const FRACTAL_ENGINE_VERSION = 4;
 
 // ─── 1. Normalise a candle window to % returns from window open ───────────────
 
@@ -89,9 +89,13 @@ export function extractHistoricalWindows(candles, windowLen = 30, forwardLen = 3
 
 // ─── 5. Find top-K non-overlapping distinct matches ───────────────────────────
 
-export function findTopMatches(currentNormed, historicalWindows, k = 5, minSeparation = null) {
+export function findTopMatches(currentNormed, historicalWindows, k = 5, minSeparation = null, interval = '1d') {
   const winLen = currentNormed.length || 30;
-  const minSep = minSeparation ?? Math.max(7, Math.floor(winLen * 0.5));
+  const isWeekly = interval === '1w';
+  const minSep = minSeparation ?? Math.max(isWeekly ? 4 : 7, Math.floor(winLen * 0.5));
+  const effectiveDays = winLen * (isWeekly ? 7 : 1);
+  // Scale allowed RMSE with sqrt(duration) so weekly multi-month shapes get realistic % match scores
+  const maxRmse = Math.max(25, Math.round(Math.sqrt(effectiveDays) * 4.2));
 
   const scored = historicalWindows
     .map((w) => ({
@@ -107,7 +111,7 @@ export function findTopMatches(currentNormed, historicalWindows, k = 5, minSepar
     if (!tooClose) {
       picked.push({
         ...cand,
-        matchPct: distToMatchPct(cand.dist, winLen),
+        matchPct: distToMatchPct(cand.dist, winLen, maxRmse),
       });
     }
   }
@@ -236,11 +240,12 @@ export function aggregateForwardStats(topMatches, currentPrice = null, forwardLe
 
 // ─── 7. Main Entry Point ─────────────────────────────────────────────────────
 
-export function runFractalFinder(candles, { windowLen = 30, forwardLen = 30, k = 5 } = {}) {
+export function runFractalFinder(candles, { windowLen = 30, forwardLen = 30, k = 5, interval = '1d' } = {}) {
   if (candles.length < windowLen + forwardLen + 10) {
     throw new Error(`Need at least ${windowLen + forwardLen + 10} candles for fractal analysis`);
   }
 
+  const cleanInterval = interval === '1w' ? '1w' : interval || '1d';
   const currentWindow = candles.slice(-windowLen);
   const currentNormed = normalizeWindow(currentWindow);
   const cmp = currentWindow[currentWindow.length - 1].c;
@@ -258,14 +263,17 @@ export function runFractalFinder(candles, { windowLen = 30, forwardLen = 30, k =
   };
 
   const historicalWindows = extractHistoricalWindows(candles, windowLen, forwardLen);
-  const topMatches = findTopMatches(currentNormed, historicalWindows, k);
+  const topMatches = findTopMatches(currentNormed, historicalWindows, k, null, cleanInterval);
   const forwardStats = aggregateForwardStats(topMatches, cmp, forwardLen);
 
   return {
     engineVersion: FRACTAL_ENGINE_VERSION,
+    interval: cleanInterval,
+    unit: cleanInterval === '1w' ? 'W' : 'D',
     windowLen,
     forwardLen,
     historyDays: candles.length,
+    historyBars: candles.length,
     historyStart: new Date(candles[0].t).toISOString().split('T')[0],
     current: currentInfo,
     topMatches: topMatches.map((m) => ({

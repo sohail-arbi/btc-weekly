@@ -12,7 +12,7 @@ const DATA_DIR =
     : process.cwd();
 const CACHE_FILE = path.join(DATA_DIR, '.fractal-finder.json');
 
-const ALLOWED_INTERVALS = new Set(['1h', '4h', '1d']);
+const ALLOWED_INTERVALS = new Set(['1h', '4h', '1d', '1w']);
 const memoryCache = new Map();
 const inFlightMap = new Map();
 
@@ -58,6 +58,7 @@ async function runScan(key, opts) {
       windowLen: opts.windowLen,
       forwardLen: opts.forwardLen,
       k: opts.k,
+      interval: opts.interval,
     });
     const withMeta = { ...result, lastUpdated: Date.now(), symbol: opts.symbol };
     persistKey(key, withMeta);
@@ -79,9 +80,12 @@ export async function GET(request) {
     const symbol = rawSym.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'BTCUSDT';
     const rawInt = searchParams.get('interval') || '1d';
     const interval = ALLOWED_INTERVALS.has(rawInt) ? rawInt : '1d';
-    const limit = Math.max(200, Math.min(parseInt(searchParams.get('limit') || '2000', 10) || 2000, 3000));
-    const windowLen = Math.max(7, Math.min(parseInt(searchParams.get('window') || '30', 10) || 30, 90));
-    const forwardLen = Math.max(7, Math.min(parseInt(searchParams.get('forward') || '30', 10) || 30, 90));
+    const defaultLimit = interval === '1w' ? 1000 : 2000;
+    const limit = Math.max(100, Math.min(parseInt(searchParams.get('limit') || String(defaultLimit), 10) || defaultLimit, 3000));
+    const defaultWin = interval === '1w' ? 12 : 30;
+    const windowLen = Math.max(4, Math.min(parseInt(searchParams.get('window') || String(defaultWin), 10) || defaultWin, 90));
+    const defaultFwd = interval === '1w' ? 12 : 30;
+    const forwardLen = Math.max(4, Math.min(parseInt(searchParams.get('forward') || String(defaultFwd), 10) || defaultFwd, 90));
     const k = Math.max(1, Math.min(parseInt(searchParams.get('k') || '5', 10) || 5, 10));
 
     const cacheKey = `${symbol}:${interval}:${limit}:${windowLen}:${forwardLen}:${k}`;

@@ -229,7 +229,7 @@ function MatchCard({ match, rank, currentNormed }) {
 
 // ─── Consensus Bar ───────────────────────────────────────────────────────────
 
-function ConsensusBar({ forwardStats, forwardLen }) {
+function ConsensusBar({ forwardStats, forwardLen, unit = 'D' }) {
   if (!forwardStats) return null;
   const { bullishPct, bearishPct, medianForwardClose, meanDrawdown, maxUpside, n } = forwardStats;
 
@@ -239,7 +239,7 @@ function ConsensusBar({ forwardStats, forwardLen }) {
       borderRadius: 8, padding: '12px 14px', marginBottom: 14,
     }}>
       <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', fontWeight: 700, marginBottom: 8, letterSpacing: '0.08em' }}>
-        FORWARD CONSENSUS (NEXT {forwardLen}D) — TOP {n} DISTINCT MATCHES
+        FORWARD CONSENSUS (NEXT {forwardLen}{unit}) — TOP {n} DISTINCT MATCHES
       </div>
 
       <div style={{ marginBottom: 10 }}>
@@ -273,9 +273,9 @@ function ConsensusBar({ forwardStats, forwardLen }) {
   );
 }
 
-// ─── Bottom 30-Day Summary & Potential Target Card ───────────────────────────
+// ─── Bottom Consensus Summary & Potential Target Card ────────────────────────
 
-function ProjectionSummaryCard({ forwardStats, forwardLen }) {
+function ProjectionSummaryCard({ forwardStats, forwardLen, unit = 'D' }) {
   if (!forwardStats?.targets?.cmp) return null;
 
   const {
@@ -293,6 +293,10 @@ function ProjectionSummaryCard({ forwardStats, forwardLen }) {
     targets,
   } = forwardStats;
 
+  const isWeekly = unit === 'W';
+  const unitUpper = isWeekly ? 'WEEK' : 'DAY';
+  const unitPlural = isWeekly ? 'weeks' : 'days';
+
   const isBearish = dominantBias === 'BEARISH';
   const isBullish = dominantBias === 'BULLISH';
   const biasColor = isBearish ? '#ef4444' : isBullish ? '#22c55e' : '#38bdf8';
@@ -305,19 +309,19 @@ function ProjectionSummaryCard({ forwardStats, forwardLen }) {
 
   const summarySentence =
     dominantBias === 'NEUTRAL'
-      ? `Across all ${n} matching historical patterns, outcomes are split (${bullishCount} bullish / ${bearishCount} bearish) over the next ${forwardLen} days. Weighted projection from CMP (${fmtPrice(targets.cmp)}) points to ${fmtPrice(targets.weightedClosePrice)} (${fmt(weightedForwardClose)}).`
-      : `Out of ${n} matching historical fractals, ${dominantCount} closed ${dominantBias.toLowerCase()} over the next ${forwardLen} days. From CMP (${fmtPrice(targets.cmp)}), the similarity-weighted ${forwardLen}D close projects to ${fmtPrice(targets.weightedClosePrice)} (${fmt(weightedForwardClose)}), while the ${dominantCount} ${dominantBias.toLowerCase()} patterns alone average ${fmt(majorityMeanClose)} (${fmtPrice(targets.majorityClosePrice)}).`;
+      ? `Across all ${n} matching historical patterns, outcomes are split (${bullishCount} bullish / ${bearishCount} bearish) over the next ${forwardLen} ${unitPlural}. Weighted projection from CMP (${fmtPrice(targets.cmp)}) points to ${fmtPrice(targets.weightedClosePrice)} (${fmt(weightedForwardClose)}).`
+      : `Out of ${n} matching historical fractals, ${dominantCount} closed ${dominantBias.toLowerCase()} over the next ${forwardLen} ${unitPlural}. From CMP (${fmtPrice(targets.cmp)}), the similarity-weighted ${forwardLen}${unit} close projects to ${fmtPrice(targets.weightedClosePrice)} (${fmt(weightedForwardClose)}), while the ${dominantCount} ${dominantBias.toLowerCase()} patterns alone average ${fmt(majorityMeanClose)} (${fmtPrice(targets.majorityClosePrice)}).`;
 
   const targetCards = [
     {
-      title: `WEIGHTED ${forwardLen}D TARGET`,
+      title: `WEIGHTED ${forwardLen}${unit} TARGET`,
       price: targets.weightedClosePrice,
       pct: weightedForwardClose,
       color: weightedForwardClose >= 0 ? '#4ade80' : '#f87171',
       note: 'Match-weighted projection',
     },
     {
-      title: `MEDIAN ${forwardLen}D CLOSE`,
+      title: `MEDIAN ${forwardLen}${unit} CLOSE`,
       price: targets.medianClosePrice,
       pct: medianForwardClose,
       color: medianForwardClose >= 0 ? '#4ade80' : '#f87171',
@@ -356,7 +360,7 @@ function ProjectionSummaryCard({ forwardStats, forwardLen }) {
             boxShadow: `0 0 8px ${biasColor}`,
           }} />
           <span style={{ color: '#f3f4f6', fontSize: '0.84rem', fontWeight: 800, fontFamily: 'var(--font-mono)', letterSpacing: '0.04em' }}>
-            {forwardLen}-DAY CONSENSUS PROJECTION &amp; TARGET
+            {forwardLen}-{unitUpper} CONSENSUS PROJECTION &amp; TARGET
           </span>
         </div>
 
@@ -396,7 +400,7 @@ function ProjectionSummaryCard({ forwardStats, forwardLen }) {
         marginBottom: 12,
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, fontSize: '0.64rem', fontFamily: 'var(--font-mono)', color: '#6b7280', flexWrap: 'wrap', gap: 6 }}>
-          <span>COMPOSITE {forwardLen}-DAY PATH FROM CMP ({fmtPrice(targets.cmp)})</span>
+          <span>COMPOSITE {forwardLen}-{unitUpper} PATH FROM CMP ({fmtPrice(targets.cmp)})</span>
           <span>
             <span style={{ color: biasColor }}>━</span> Weighted Avg ({fmtPrice(targets.weightedClosePrice)}) ·{' '}
             <span style={{ color: '#22c55e' }}>┈</span> Med High ({fmtPrice(targets.medianHighPrice)}) ·{' '}
@@ -441,36 +445,44 @@ function ProjectionSummaryCard({ forwardStats, forwardLen }) {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
+const DAILY_WINDOWS = [14, 21, 30, 45, 60];
+const DAILY_FORWARDS = [14, 30];
+const WEEKLY_WINDOWS = [4, 8, 12, 20, 26];
+const WEEKLY_FORWARDS = [4, 8, 12, 20];
+
 export default function FractalFinder() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [interval, setInterval] = useState('1d');
   const [windowLen, setWindowLen] = useState(30);
+  const [forwardLen, setForwardLen] = useState(30);
 
-  const fetchFractals = useCallback(async (force = false, wLen = 30, signal) => {
-    const url = `/api/fractal-finder?symbol=BTCUSDT&interval=1d&limit=2000&window=${wLen}&forward=30&k=5${force ? '&force=1' : ''}`;
+  const fetchFractals = useCallback(async (force = false, tf = '1d', wLen = 30, fLen = 30, signal) => {
+    const limit = tf === '1w' ? 1000 : 2000;
+    const url = `/api/fractal-finder?symbol=BTCUSDT&interval=${tf}&limit=${limit}&window=${wLen}&forward=${fLen}&k=5${force ? '&force=1' : ''}`;
     const res = await fetch(url, { signal });
     const json = await res.json();
     if (!json.success) throw new Error(json.error || 'Unknown error');
     return json.data;
   }, []);
 
-  const handleLoad = useCallback(async (force = false, wLen = windowLen) => {
+  const handleLoad = useCallback(async (force = false, tf = interval, wLen = windowLen, fLen = forwardLen) => {
     setLoading(true);
     setError(null);
     try {
-      const nextData = await fetchFractals(force, wLen);
+      const nextData = await fetchFractals(force, tf, wLen, fLen);
       setData(nextData);
     } catch (e) {
       if (e?.name !== 'AbortError') setError(e.message);
     } finally {
       setLoading(false);
     }
-  }, [fetchFractals, windowLen]);
+  }, [fetchFractals, interval, windowLen, forwardLen]);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchFractals(false, 30, controller.signal)
+    fetchFractals(false, '1d', 30, 30, controller.signal)
       .then((nextData) => setData(nextData))
       .catch((e) => {
         if (e?.name !== 'AbortError') setError(e.message);
@@ -481,10 +493,31 @@ export default function FractalFinder() {
     return () => controller.abort();
   }, [fetchFractals]);
 
+  const handleTimeframeChange = (tf) => {
+    if (tf === interval) return;
+    const nextW = tf === '1w' ? 12 : 30;
+    const nextF = tf === '1w' ? 12 : 30;
+    setInterval(tf);
+    setWindowLen(nextW);
+    setForwardLen(nextF);
+    handleLoad(false, tf, nextW, nextF);
+  };
+
   const handleWindowChange = (w) => {
     setWindowLen(w);
-    handleLoad(false, w);
+    handleLoad(false, interval, w, forwardLen);
   };
+
+  const handleForwardChange = (f) => {
+    setForwardLen(f);
+    handleLoad(false, interval, windowLen, f);
+  };
+
+  const activeUnit = data?.unit || (interval === '1w' ? 'W' : 'D');
+  const activeUnitLower = activeUnit.toLowerCase();
+  const isWeekly = interval === '1w';
+  const windowChoices = isWeekly ? WEEKLY_WINDOWS : DAILY_WINDOWS;
+  const forwardChoices = isWeekly ? WEEKLY_FORWARDS : DAILY_FORWARDS;
 
   return (
     <div style={{ color: '#e5e7eb', fontFamily: 'var(--font-main)' }}>
@@ -497,46 +530,98 @@ export default function FractalFinder() {
               FRACTAL FINDER
             </div>
             <div style={{ color: '#6b7280', fontSize: '0.7rem', fontFamily: 'var(--font-mono)', marginTop: 1 }}>
-              {data ? `BTC Daily · ${data.windowLen}d shape across ${data.historyDays}d history (since ${data.historyStart}) · ${timeAgo(data.lastUpdated)}` : 'Loading…'}
+              {data
+                ? `BTC ${data.interval === '1w' ? 'Weekly' : 'Daily'} · ${data.windowLen}${activeUnitLower} shape across ${data.historyBars || data.historyDays}${activeUnitLower} history (since ${data.historyStart}) · ${timeAgo(data.lastUpdated)}`
+                : 'Loading…'}
             </div>
           </div>
         </div>
-        <button
-          onClick={() => handleLoad(true, windowLen)}
-          disabled={loading}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 5,
-            background: loading ? '#1e1e2e' : '#0a0a12',
-            border: '1px solid #2d2d3e', borderRadius: 5,
-            color: loading ? '#6b7280' : '#9ca3af',
-            padding: '5px 12px', fontSize: '0.74rem',
-            cursor: loading ? 'not-allowed' : 'pointer',
-            fontFamily: 'var(--font-mono)',
-          }}
-        >
-          <IconRefresh size={12} className={loading ? 'spin' : ''} />
-          <span>{loading ? 'Scanning' : 'Refresh'}</span>
-        </button>
-      </div>
 
-      {/* Window size control */}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span style={{ color: '#6b7280', fontSize: '0.72rem', fontFamily: 'var(--font-mono)' }}>Window:</span>
-        {[14, 21, 30, 45, 60].map((w) => (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {/* Daily / Weekly toggle */}
+          <div style={{ display: 'flex', background: '#07070e', border: '1px solid #1e1e2e', borderRadius: 5, padding: 2 }}>
+            {[
+              { id: '1d', label: 'Daily' },
+              { id: '1w', label: 'Weekly' },
+            ].map(({ id, label }) => (
+              <button
+                key={id}
+                onClick={() => handleTimeframeChange(id)}
+                style={{
+                  background: interval === id ? '#152030' : 'transparent',
+                  border: interval === id ? '1px solid #38bdf850' : '1px solid transparent',
+                  borderRadius: 4,
+                  padding: '3px 10px',
+                  color: interval === id ? '#38bdf8' : '#6b7280',
+                  fontSize: '0.72rem',
+                  fontFamily: 'var(--font-mono)',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <button
-            key={w}
-            onClick={() => handleWindowChange(w)}
+            onClick={() => handleLoad(true, interval, windowLen, forwardLen)}
+            disabled={loading}
             style={{
-              background: windowLen === w ? '#152030' : '#0a0a12',
-              border: `1px solid ${windowLen === w ? '#38bdf8' : '#1e1e2e'}`,
-              borderRadius: 4, padding: '3px 10px',
-              color: windowLen === w ? '#38bdf8' : '#6b7280',
-              fontSize: '0.72rem', fontFamily: 'var(--font-mono)', fontWeight: 700, cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: 5,
+              background: loading ? '#1e1e2e' : '#0a0a12',
+              border: '1px solid #2d2d3e', borderRadius: 5,
+              color: loading ? '#6b7280' : '#9ca3af',
+              padding: '5px 12px', fontSize: '0.74rem',
+              cursor: loading ? 'not-allowed' : 'pointer',
+              fontFamily: 'var(--font-mono)',
             }}
           >
-            {w}d
+            <IconRefresh size={12} className={loading ? 'spin' : ''} />
+            <span>{loading ? 'Scanning' : 'Refresh'}</span>
           </button>
-        ))}
+        </div>
+      </div>
+
+      {/* Window & Forward size controls */}
+      <div style={{ display: 'flex', gap: 14, marginBottom: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ color: '#6b7280', fontSize: '0.72rem', fontFamily: 'var(--font-mono)' }}>Shape:</span>
+          {windowChoices.map((w) => (
+            <button
+              key={w}
+              onClick={() => handleWindowChange(w)}
+              style={{
+                background: windowLen === w ? '#152030' : '#0a0a12',
+                border: `1px solid ${windowLen === w ? '#38bdf8' : '#1e1e2e'}`,
+                borderRadius: 4, padding: '3px 10px',
+                color: windowLen === w ? '#38bdf8' : '#6b7280',
+                fontSize: '0.72rem', fontFamily: 'var(--font-mono)', fontWeight: 700, cursor: 'pointer',
+              }}
+            >
+              {w}{isWeekly ? 'w' : 'd'}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ color: '#6b7280', fontSize: '0.72rem', fontFamily: 'var(--font-mono)' }}>Next:</span>
+          {forwardChoices.map((f) => (
+            <button
+              key={f}
+              onClick={() => handleForwardChange(f)}
+              style={{
+                background: forwardLen === f ? '#152030' : '#0a0a12',
+                border: `1px solid ${forwardLen === f ? '#22c55e' : '#1e1e2e'}`,
+                borderRadius: 4, padding: '3px 10px',
+                color: forwardLen === f ? '#4ade80' : '#6b7280',
+                fontSize: '0.72rem', fontFamily: 'var(--font-mono)', fontWeight: 700, cursor: 'pointer',
+              }}
+            >
+              {f}{isWeekly ? 'w' : 'd'}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Error */}
@@ -548,7 +633,7 @@ export default function FractalFinder() {
 
       {loading && !data && (
         <div style={{ textAlign: 'center', color: '#4b5563', padding: '40px 0', fontSize: '0.82rem', fontFamily: 'var(--font-mono)' }}>
-          Running fractal match…
+          Running {isWeekly ? 'weekly' : 'daily'} fractal match…
         </div>
       )}
 
@@ -560,7 +645,7 @@ export default function FractalFinder() {
             borderRadius: 7, padding: '10px 14px', marginBottom: 12,
           }}>
             <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', marginBottom: 6, letterSpacing: '0.08em' }}>
-              CURRENT PERIOD BEING MATCHED ({data.windowLen}D)
+              CURRENT PERIOD BEING MATCHED ({data.windowLen}{activeUnit})
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div style={{ color: '#e5e7eb', fontFamily: 'var(--font-mono)', fontSize: '0.84rem', fontWeight: 700 }}>
@@ -580,7 +665,7 @@ export default function FractalFinder() {
           </div>
 
           {/* Consensus summary */}
-          <ConsensusBar forwardStats={data.forwardStats} forwardLen={data.forwardLen} />
+          <ConsensusBar forwardStats={data.forwardStats} forwardLen={data.forwardLen} unit={activeUnit} />
 
           {/* Top matches */}
           <div style={{ color: '#6b7280', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', fontWeight: 700, marginBottom: 8, letterSpacing: '0.08em' }}>
@@ -595,12 +680,12 @@ export default function FractalFinder() {
             />
           ))}
 
-          {/* Bottom 30-Day Summary & Potential Next Target Card */}
-          <ProjectionSummaryCard forwardStats={data.forwardStats} forwardLen={data.forwardLen} />
+          {/* Bottom Summary & Potential Next Target Card */}
+          <ProjectionSummaryCard forwardStats={data.forwardStats} forwardLen={data.forwardLen} unit={activeUnit} />
 
           {/* Disclaimer */}
           <div style={{ color: '#4b5563', fontSize: '0.65rem', fontFamily: 'var(--font-mono)', marginTop: 8, lineHeight: 1.4 }}>
-            Fractal matching uses RMS distance on normalised % returns over {data.windowLen} daily candles with non-overlapping window deduplication. Past shapes do not predict future price action.
+            Fractal matching uses RMS distance on normalised % returns over {data.windowLen} {data.interval === '1w' ? 'weekly' : 'daily'} candles with non-overlapping window deduplication. Past shapes do not predict future price action.
           </div>
         </>
       )}
