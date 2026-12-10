@@ -51,7 +51,30 @@ export default function SessionProfiler() {
   };
 
   useEffect(() => {
-    fetchSessionData();
+    let isMounted = true;
+    const loadInitial = async () => {
+      try {
+        const res = await fetch('/api/session-profiler');
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => null);
+          throw new Error(errJson?.error || `HTTP ${res.status}`);
+        }
+        const json = await res.json();
+        if (!json.success) throw new Error(json.error || 'Failed to analyze sessions');
+
+        if (!isMounted) return;
+        setData(json.data);
+        setSelectedDow((prev) => (prev === null ? (json.data.today?.dow ?? 1) : prev));
+        setError(null);
+      } catch (err) {
+        console.error('Session Profiler Fetch Error:', err);
+        if (isMounted) setError(err.message);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+    loadInitial();
+    return () => { isMounted = false; };
   }, []);
 
   if (loading && !data) {

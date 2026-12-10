@@ -41,10 +41,44 @@ export default function MacroWhalesEtf() {
   }, []);
 
   useEffect(() => {
-    fetchData();
-    const interval = setInterval(() => fetchData(false), 60000); // 60s auto refresh
-    return () => clearInterval(interval);
-  }, [fetchData]);
+    let isMounted = true;
+    const pollMacro = async (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      try {
+        const [mRes, eRes] = await Promise.all([
+          fetch('/api/macro-metrics', { cache: 'no-store' }),
+          fetch('/api/etf-flows', { cache: 'no-store' })
+        ]);
+
+        if (!isMounted) return;
+        if (mRes.ok) {
+          const mJson = await mRes.json();
+          if (mJson.success) setMacroData(mJson);
+        }
+        if (eRes.ok) {
+          const eJson = await eRes.json();
+          if (eJson.success) setEtfData(eJson);
+        }
+        setLastUpdated(new Date());
+      } catch (err) {
+        console.error('Failed to load macro & ETF data:', err);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    pollMacro(true);
+    const interval = setInterval(() => pollMacro(false), 60000);
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') pollMacro(true);
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, []);
 
   // Format monetary amount in Millions ($M): Green for +, Red for -
   const formatFlow = (val) => {

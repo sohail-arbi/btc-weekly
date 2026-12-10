@@ -1,25 +1,144 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { getTodayBias, analyzeDayOfWeek } from '@/lib/biasEngine';
 import { calculateWolfKeyLevels } from '@/lib/wolfLevelsEngine';
 import { buildWeeklyProfiles, findSimilarWeeks } from '@/lib/weekPatternEngine';
 import { calculateWeeklyHighLowProbabilities } from '@/lib/weeklyHighLowEngine';
 import WolfKeyLevels from '@/components/WolfKeyLevels';
-import MacroWhalesEtf from '@/components/MacroWhalesEtf';
-import WeeklyForecast from '@/components/WeeklyForecast';
-import SessionProfiler from '@/components/SessionProfiler';
-import RsiScannerWidget from '@/components/RsiScannerWidget';
-import EmaVwapConfluence from '@/components/EmaVwapConfluence';
-import PivotFinder from '@/components/PivotFinder';
-import FractalFinder from '@/components/FractalFinder';
 import {
-  IconScale, IconRadar, IconBarChart, IconRefresh, IconZap,
+  IconScale, IconRadar, IconBarChart, IconRefresh,
   IconAlertTriangle, IconShield, IconWolf, IconBlackFlag,
   IconMenu, IconX, IconCalendar, IconClock, IconLevels, IconLayers,
 } from '@/components/Icons';
 
+function TabLoadingCard() {
+  return (
+    <div style={{
+      background: '#050505',
+      border: '1px solid #1a1a1a',
+      borderRadius: 10,
+      padding: '3rem 1.5rem',
+      textAlign: 'center',
+      color: '#9ca3af',
+      fontFamily: 'var(--font-mono)',
+      fontSize: '0.82rem',
+    }}>
+      Loading module...
+    </div>
+  );
+}
+
+const SessionProfiler = dynamic(() => import('@/components/SessionProfiler'), { loading: TabLoadingCard });
+const WeeklyForecast = dynamic(() => import('@/components/WeeklyForecast'), { loading: TabLoadingCard });
+const MacroWhalesEtf = dynamic(() => import('@/components/MacroWhalesEtf'), { loading: TabLoadingCard });
+const EmaVwapConfluence = dynamic(() => import('@/components/EmaVwapConfluence'), { loading: TabLoadingCard });
+const PivotFinder = dynamic(() => import('@/components/PivotFinder'), { loading: TabLoadingCard });
+const FractalFinder = dynamic(() => import('@/components/FractalFinder'), { loading: TabLoadingCard });
+
 const PRIMARY_SIGNAL_IDS = ['trend', 'structure', 'weekly_open', 'momentum'];
+
+const DASHBOARD_TABS = [
+  {
+    id: 'levels',
+    keyHint: '1',
+    navLabel: 'Levels',
+    tabLabel: 'Wolf Key Levels',
+    mobileLabel: 'Levels',
+    drawerTitle: 'Key Levels',
+    drawerDesc: 'Auction Ladder, VAL/VAH & Targets',
+    Icon: IconWolf,
+    iconColor: 'var(--wolf-yellow-bright)',
+    idleIconColor: 'var(--wolf-yellow)',
+  },
+  {
+    id: 'session',
+    keyHint: '2',
+    navLabel: 'Sessions',
+    tabLabel: 'Session HOD/LOD',
+    mobileLabel: 'Sessions',
+    drawerTitle: 'Session HOD/LOD',
+    drawerDesc: 'Asia, London & NY Probabilities',
+    Icon: IconClock,
+    iconColor: '#38bdf8',
+  },
+  {
+    id: 'pattern',
+    keyHint: '3',
+    navLabel: 'Forecast',
+    tabLabel: 'Weekly Forecast',
+    mobileLabel: 'Forecast',
+    drawerTitle: 'Weekly Forecast & HOW/LOW',
+    drawerDesc: 'High/Low Probabilities & Cycle Match',
+    Icon: IconCalendar,
+    iconColor: '#38bdf8',
+  },
+  {
+    id: 'confluence',
+    keyHint: '4',
+    navLabel: 'EMA×VWAP',
+    tabLabel: 'EMA 200 × VWAP',
+    mobileLabel: 'EMA×VWAP',
+    drawerTitle: 'EMA 200 × VWAP',
+    drawerDesc: '4H & 1D Crypto + Forex Confluence',
+    Icon: IconLayers,
+    iconColor: '#38bdf8',
+  },
+  {
+    id: 'pivot',
+    keyHint: '5',
+    navLabel: 'Pivot',
+    tabLabel: 'Pivot Finder',
+    mobileLabel: 'Pivot',
+    drawerTitle: 'Pivot Finder',
+    drawerDesc: 'Swing High/Low Outcome Probabilities',
+    Icon: IconRadar,
+    iconColor: '#38bdf8',
+  },
+  {
+    id: 'fractal',
+    keyHint: '6',
+    navLabel: 'Fractal',
+    tabLabel: 'Fractal Finder',
+    mobileLabel: 'Fractal',
+    drawerTitle: 'Fractal Finder',
+    drawerDesc: 'Historical Shape Matching & Forward Returns',
+    Icon: IconLevels,
+    iconColor: '#38bdf8',
+  },
+  {
+    id: 'macro',
+    keyHint: '7',
+    navLabel: 'Whales',
+    tabLabel: 'Whales · MVRV · ETFs',
+    mobileLabel: 'Whales',
+    drawerTitle: 'Whales · MVRV · ETFs',
+    drawerDesc: 'Positioning, Valuation & Flows',
+    Icon: IconBarChart,
+    iconColor: '#38bdf8',
+  },
+];
+
+const HEADER_NAV_ITEMS = [
+  { id: 'bias', label: 'Today', Icon: null },
+  ...DASHBOARD_TABS.map(({ id, navLabel, Icon, iconColor }) => ({
+    id,
+    label: navLabel,
+    Icon,
+    iconColor: id === 'levels' ? iconColor : undefined,
+  })),
+];
+
+const MOBILE_DRAWER_ITEMS = [
+  { id: 'bias', Icon: IconScale, title: "Today's Bias", desc: 'Direction, Strength & Sigma Band' },
+  ...DASHBOARD_TABS.map(({ id, Icon, drawerTitle, drawerDesc }) => ({
+    id,
+    Icon,
+    title: drawerTitle,
+    desc: drawerDesc,
+  })),
+];
 
 function formatPrice(n) {
   if (!n) return '--';
@@ -315,8 +434,9 @@ export default function Home() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [weeklyProbBias, setWeeklyProbBias] = useState('auto');
   const [showSignals, setShowSignals] = useState(false);
+  const [liveChange24h, setLiveChange24h] = useState(null);
 
-  const navigateToSection = (tabId) => {
+  const navigateToSection = useCallback((tabId) => {
     setActiveTab(tabId);
     setMobileMenuOpen(false);
     setTimeout(() => {
@@ -328,7 +448,22 @@ export default function Home() {
       const el = document.getElementById('active-tab-content');
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 50);
-  };
+  }, []);
+
+  // Keyboard shortcuts 1..7 for fast tab switching
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      const idx = Number(e.key) - 1;
+      if (Number.isInteger(idx) && idx >= 0 && idx < DASHBOARD_TABS.length) {
+        navigateToSection(DASHBOARD_TABS[idx].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigateToSection]);
 
   const loadData = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
@@ -357,17 +492,50 @@ export default function Home() {
     }
   }, []);
 
-  useEffect(() => { loadData(); }, [loadData]);
-
-  // Live price ticker every 5s
   useEffect(() => {
     let isMounted = true;
-    const pollLivePrice = async () => {
+    const initLoad = async () => {
+      try {
+        const res = await fetch('/api/btc-data');
+        if (!res.ok) throw new Error('Failed to fetch BTC price history. Please try again.');
+        const json = await res.json();
+        if (json.error) throw new Error(json.error);
+        if (!Array.isArray(json.candles) || json.candles.length === 0) {
+          throw new Error('No historical BTC candle data returned.');
+        }
+
+        if (!isMounted) return;
+        const currentPrice = json.currentPrice || json.candles[json.candles.length - 1]?.close || 0;
+        const now = new Date();
+        setClientDate(now);
+        setLastUpdated(now);
+        setData({ candles: json.candles, count: json.count, currentPrice });
+      } catch (err) {
+        if (isMounted) setError(err.message);
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    };
+    initLoad();
+    return () => { isMounted = false; };
+  }, []);
+
+  // Live price ticker every 5s (pauses automatically when browser tab is hidden)
+  useEffect(() => {
+    let isMounted = true;
+    const pollLivePrice = async (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       try {
         const res = await fetch('/api/live-price');
         if (!res.ok) return;
         const pData = await res.json();
         if (pData?.success && pData.price > 0 && isMounted) {
+          if (Number.isFinite(pData.change24h)) {
+            setLiveChange24h(pData.change24h);
+          }
           setData(prev => {
             if (!prev || prev.currentPrice === pData.price) return prev;
             return { ...prev, currentPrice: pData.price };
@@ -375,8 +543,19 @@ export default function Home() {
         }
       } catch (e) {}
     };
-    const interval = setInterval(pollLivePrice, 5000);
-    return () => { isMounted = false; clearInterval(interval); };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') pollLivePrice(true);
+    };
+
+    pollLivePrice(true);
+    const interval = setInterval(() => pollLivePrice(false), 5000);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   // Synchronize latest daily candle immutably with 5s live spot ticks
@@ -398,38 +577,44 @@ export default function Home() {
     return updated;
   }, [data, clientDate]);
 
+  const spotPrice = data?.currentPrice ?? 0;
+
   const bias = useMemo(() => {
-    if (!syncedCandles?.length || !data?.currentPrice) return null;
-    return getTodayBias(syncedCandles, data.currentPrice, clientDate || new Date());
-  }, [syncedCandles, data?.currentPrice, clientDate]);
-
-  const weekPattern = useMemo(() => {
-    if (!syncedCandles?.length) return null;
-    const profiles = buildWeeklyProfiles(syncedCandles);
-    return findSimilarWeeks(profiles, 25, clientDate || new Date());
-  }, [syncedCandles, clientDate]);
-
-  const dowStats2025 = useMemo(() => {
-    if (!syncedCandles?.length) return null;
-    return analyzeDayOfWeek(syncedCandles, '2025-01-01');
-  }, [syncedCandles]);
+    if (!syncedCandles?.length || !spotPrice) return null;
+    return getTodayBias(syncedCandles, spotPrice, clientDate || new Date());
+  }, [syncedCandles, spotPrice, clientDate]);
 
   const wolfLevels = useMemo(() => {
-    if (!syncedCandles?.length || !data?.currentPrice) return null;
-    return calculateWolfKeyLevels(syncedCandles, data.currentPrice);
-  }, [syncedCandles, data?.currentPrice]);
+    if (!syncedCandles?.length || !spotPrice) return null;
+    return calculateWolfKeyLevels(syncedCandles, spotPrice);
+  }, [syncedCandles, spotPrice]);
+
+  // Only compute heavy Weekly Forecast statistics when the Forecast tab is active
+  const weekPattern = useMemo(() => {
+    if (activeTab !== 'pattern' || !syncedCandles?.length) return null;
+    const profiles = buildWeeklyProfiles(syncedCandles);
+    return findSimilarWeeks(profiles, 25, clientDate || new Date());
+  }, [activeTab, syncedCandles, clientDate]);
+
+  const dowStats2025 = useMemo(() => {
+    if (activeTab !== 'pattern' || !syncedCandles?.length) return null;
+    return analyzeDayOfWeek(syncedCandles, '2025-01-01');
+  }, [activeTab, syncedCandles]);
+
+  const topMatches = weekPattern?.topMatches;
+  const biasVerdict = bias?.verdict;
 
   const weeklyHighLowData = useMemo(() => {
-    if (!syncedCandles?.length || !data?.currentPrice) return null;
+    if (activeTab !== 'pattern' || !syncedCandles?.length || !spotPrice) return null;
     return calculateWeeklyHighLowProbabilities(
       syncedCandles,
-      data.currentPrice,
+      spotPrice,
       clientDate || new Date(),
       weeklyProbBias,
-      weekPattern?.topMatches,
-      bias?.verdict?.toLowerCase()
+      topMatches,
+      biasVerdict?.toLowerCase()
     );
-  }, [syncedCandles, data?.currentPrice, clientDate, weeklyProbBias, weekPattern?.topMatches, bias?.verdict]);
+  }, [activeTab, syncedCandles, spotPrice, clientDate, weeklyProbBias, topMatches, biasVerdict]);
 
   const handleRefresh = () => loadData(true);
 
@@ -506,17 +691,7 @@ export default function Home() {
             </div>
 
             <nav className="header-nav">
-              {[
-                { id: 'bias', label: 'Today' },
-                { id: 'levels', label: 'Levels', Icon: IconWolf, iconColor: 'var(--wolf-yellow-bright)' },
-                { id: 'session', label: 'Sessions', Icon: IconClock },
-                { id: 'pattern', label: 'Forecast', Icon: IconCalendar },
-                { id: 'rsi', label: 'RSI', Icon: IconZap },
-                { id: 'confluence', label: 'EMA×VWAP', Icon: IconLayers },
-                { id: 'pivot', label: 'Pivot', Icon: IconRadar },
-                { id: 'fractal', label: 'Fractal', Icon: IconLevels },
-                { id: 'macro', label: 'Whales', Icon: IconBarChart },
-              ].map(({ id, label, Icon, iconColor }) => (
+              {HEADER_NAV_ITEMS.map(({ id, label, Icon, iconColor }) => (
                 <button key={id} className={`header-nav-link ${activeTab === id ? 'active' : ''}`} onClick={() => navigateToSection(id)}>
                   {Icon && <Icon size={13} color={activeTab === id ? (iconColor || 'var(--accent)') : 'var(--text-muted)'} />}
                   <span>{label}</span>
@@ -525,7 +700,23 @@ export default function Home() {
             </nav>
 
             <div className="header-right">
-              <div className="btc-price-header">{formatPrice(data.currentPrice)}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div className="btc-price-header">{formatPrice(data.currentPrice)}</div>
+                {liveChange24h !== null && (
+                  <span style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: 4,
+                    color: liveChange24h >= 0 ? '#4ade80' : '#f87171',
+                    background: liveChange24h >= 0 ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)',
+                    border: `1px solid ${liveChange24h >= 0 ? 'rgba(34,197,94,0.25)' : 'rgba(239,68,68,0.25)'}`,
+                  }}>
+                    {liveChange24h >= 0 ? '+' : ''}{liveChange24h.toFixed(2)}%
+                  </span>
+                )}
+              </div>
               <button className="live-badge-btn" onClick={handleRefresh} title="Click to refresh live feed">
                 <span className="live-dot" />
                 <span>Live</span>
@@ -555,24 +746,21 @@ export default function Home() {
             <div className="mobile-nav-price-card">
               <div>
                 <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Bitcoin</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>{formatPrice(data.currentPrice)}</div>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                  <span style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>{formatPrice(data.currentPrice)}</span>
+                  {liveChange24h !== null && (
+                    <span style={{ fontSize: '0.72rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: liveChange24h >= 0 ? '#4ade80' : '#f87171' }}>
+                      {liveChange24h >= 0 ? '+' : ''}{liveChange24h.toFixed(2)}%
+                    </span>
+                  )}
+                </div>
               </div>
               <button className="live-badge-btn" onClick={() => { handleRefresh(); setMobileMenuOpen(false); }}>
                 <span className="live-dot" /><span>Refresh</span>
               </button>
             </div>
             <div className="mobile-nav-links">
-              {[
-                { id: 'bias', Icon: IconScale, title: "Today's Bias", desc: 'Direction, Strength & Sigma Band' },
-                { id: 'levels', Icon: IconWolf, title: 'Key Levels', desc: 'Auction Ladder, VAL/VAH & Targets' },
-                { id: 'session', Icon: IconClock, title: 'Session HOD/LOD', desc: 'Asia, London & NY Probabilities' },
-                { id: 'pattern', Icon: IconCalendar, title: 'Weekly Forecast & HOW/LOW', desc: 'High/Low Probabilities & Cycle Match' },
-                { id: 'rsi', Icon: IconZap, title: 'RSI Alerts', desc: 'Overbought / Oversold Scanner' },
-                { id: 'confluence', Icon: IconLayers, title: 'EMA 200 × VWAP', desc: 'Top 100 Perps · 1h/2h/3h/4h Confluence' },
-                { id: 'pivot', Icon: IconRadar, title: 'Pivot Finder', desc: 'Swing High/Low Outcome Probabilities' },
-                { id: 'fractal', Icon: IconLevels, title: 'Fractal Finder', desc: 'Historical Shape Matching & Forward Returns' },
-                { id: 'macro', Icon: IconBarChart, title: 'Whales · MVRV · ETFs', desc: 'Positioning, Valuation & Flows' },
-              ].map(({ id, Icon, title, desc }) => (
+              {MOBILE_DRAWER_ITEMS.map(({ id, Icon, title, desc }) => (
                 <button key={id} className={`mobile-nav-item ${activeTab === id ? 'active' : ''}`} onClick={() => navigateToSection(id)}>
                   <Icon size={18} color="var(--accent)" />
                   <div className="mobile-nav-item-text">
@@ -616,38 +804,22 @@ export default function Home() {
 
           {/* ── TABS ── */}
           <div className="tab-bar">
-            <button id="tab-levels" className={`tab-btn ${activeTab === 'levels' ? 'active' : ''}`} onClick={() => navigateToSection('levels')}>
-              <IconWolf size={15} color={activeTab === 'levels' ? 'var(--wolf-yellow-bright)' : 'var(--wolf-yellow)'} />
-              <span style={{ color: activeTab === 'levels' ? 'var(--wolf-yellow-bright)' : undefined }}>Wolf Key Levels</span>
-            </button>
-            <button id="tab-session" className={`tab-btn ${activeTab === 'session' ? 'active' : ''}`} onClick={() => navigateToSection('session')}>
-              <IconClock size={15} color={activeTab === 'session' ? '#38bdf8' : undefined} />
-              <span style={{ color: activeTab === 'session' ? '#38bdf8' : undefined }}>Session HOD/LOD</span>
-            </button>
-            <button id="tab-pattern" className={`tab-btn ${activeTab === 'pattern' ? 'active' : ''}`} onClick={() => navigateToSection('pattern')}>
-              <IconCalendar size={15} color={activeTab === 'pattern' ? '#38bdf8' : undefined} />
-              <span style={{ color: activeTab === 'pattern' ? '#38bdf8' : undefined }}>Weekly Forecast</span>
-            </button>
-            <button id="tab-macro" className={`tab-btn ${activeTab === 'macro' ? 'active' : ''}`} onClick={() => navigateToSection('macro')}>
-              <IconBarChart size={15} color={activeTab === 'macro' ? '#38bdf8' : undefined} />
-              <span style={{ color: activeTab === 'macro' ? '#38bdf8' : undefined }}>Whales · MVRV · ETFs</span>
-            </button>
-            <button id="tab-rsi" className={`tab-btn ${activeTab === 'rsi' ? 'active' : ''}`} onClick={() => navigateToSection('rsi')}>
-              <IconZap size={15} color={activeTab === 'rsi' ? '#38bdf8' : undefined} />
-              <span style={{ color: activeTab === 'rsi' ? '#38bdf8' : undefined }}>RSI Alerts</span>
-            </button>
-            <button id="tab-confluence" className={`tab-btn ${activeTab === 'confluence' ? 'active' : ''}`} onClick={() => navigateToSection('confluence')}>
-              <IconLayers size={15} color={activeTab === 'confluence' ? '#38bdf8' : undefined} />
-              <span style={{ color: activeTab === 'confluence' ? '#38bdf8' : undefined }}>EMA 200 × VWAP</span>
-            </button>
-            <button id="tab-pivot" className={`tab-btn ${activeTab === 'pivot' ? 'active' : ''}`} onClick={() => navigateToSection('pivot')}>
-              <IconRadar size={15} color={activeTab === 'pivot' ? '#38bdf8' : undefined} />
-              <span style={{ color: activeTab === 'pivot' ? '#38bdf8' : undefined }}>Pivot Finder</span>
-            </button>
-            <button id="tab-fractal" className={`tab-btn ${activeTab === 'fractal' ? 'active' : ''}`} onClick={() => navigateToSection('fractal')}>
-              <IconLevels size={15} color={activeTab === 'fractal' ? '#38bdf8' : undefined} />
-              <span style={{ color: activeTab === 'fractal' ? '#38bdf8' : undefined }}>Fractal Finder</span>
-            </button>
+            {DASHBOARD_TABS.map(({ id, keyHint, tabLabel, Icon, iconColor, idleIconColor }) => {
+              const isActive = activeTab === id;
+              const currentIconColor = isActive ? iconColor : idleIconColor;
+              return (
+                <button
+                  key={id}
+                  id={`tab-${id}`}
+                  className={`tab-btn ${isActive ? 'active' : ''}`}
+                  onClick={() => navigateToSection(id)}
+                  title={`${tabLabel} (Shortcut: ${keyHint})`}
+                >
+                  <Icon size={15} color={currentIconColor} />
+                  <span style={{ color: isActive ? iconColor : undefined }}>{tabLabel}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* ── Tab Content ── */}
@@ -666,11 +838,10 @@ export default function Home() {
                 currentPrice={data.currentPrice}
               />
             )}
-            {activeTab === 'macro' && <MacroWhalesEtf />}
-            {activeTab === 'rsi' && <RsiScannerWidget />}
             {activeTab === 'confluence' && <EmaVwapConfluence />}
             {activeTab === 'pivot' && <PivotFinder />}
             {activeTab === 'fractal' && <FractalFinder />}
+            {activeTab === 'macro' && <MacroWhalesEtf />}
           </div>
 
         </div>
@@ -678,18 +849,9 @@ export default function Home() {
 
       {/* Mobile Bottom Bar */}
       <div className="mobile-bottom-bar">
-        {[
-          { id: 'levels', Icon: IconWolf, label: 'Levels' },
-          { id: 'session', Icon: IconClock, label: 'Sessions' },
-          { id: 'pattern', Icon: IconCalendar, label: 'Forecast' },
-          { id: 'macro', Icon: IconBarChart, label: 'Whales' },
-          { id: 'rsi', Icon: IconZap, label: 'RSI' },
-          { id: 'confluence', Icon: IconLayers, label: 'EMA×VWAP' },
-          { id: 'pivot', Icon: IconRadar, label: 'Pivot' },
-          { id: 'fractal', Icon: IconLevels, label: 'Fractal' },
-        ].map(({ id, Icon, label }) => (
+        {DASHBOARD_TABS.map(({ id, Icon, mobileLabel }) => (
           <button key={id} className={`mobile-bottom-btn ${activeTab === id ? 'active' : ''}`} onClick={() => navigateToSection(id)}>
-            <Icon size={18} /><span>{label}</span>
+            <Icon size={18} /><span>{mobileLabel}</span>
           </button>
         ))}
       </div>

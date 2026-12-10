@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { IconLayers, IconRadar, IconRefresh } from '@/components/Icons';
 
 const SPREAD_OPTIONS = [0.2, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0];
@@ -253,25 +253,35 @@ export default function EmaVwapConfluence() {
   const [searchQuery, setSearchQuery] = useState('');
   const [cardTfOverrides, setCardTfOverrides] = useState({});
 
-  const fetchStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/ema-vwap-confluence');
-      if (res.ok) {
-        const json = await res.json();
-        setData(json);
-      }
-    } catch (err) {
-      // Ignore transient poll errors
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    fetchStatus();
-    const interval = setInterval(fetchStatus, 30000);
-    return () => clearInterval(interval);
-  }, [fetchStatus]);
+    let isMounted = true;
+    const pollStatus = async (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      try {
+        const res = await fetch('/api/ema-vwap-confluence');
+        if (res.ok && isMounted) {
+          const json = await res.json();
+          setData(json);
+        }
+      } catch (err) {
+        // Ignore transient poll errors
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    pollStatus(true);
+    const interval = setInterval(() => pollStatus(false), 30000);
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') pollStatus(true);
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, []);
 
   const handleScanNow = async () => {
     setScanningNow(true);
@@ -304,7 +314,8 @@ export default function EmaVwapConfluence() {
   const status = data?.status || {};
   const totalScanned = status.totalScanned || status.totalUniverse || 275;
   const majorsContext = status.majorsContext || [];
-  const alignedCoins = status.alignedCoins || [];
+  const rawAlignedCoins = data?.status?.alignedCoins;
+  const alignedCoins = useMemo(() => rawAlignedCoins ?? [], [rawAlignedCoins]);
 
   // Summary counts dynamically computed for the active tolerance & asset filter
   const toleranceStats = useMemo(() => {

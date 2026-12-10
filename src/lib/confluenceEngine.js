@@ -1,5 +1,45 @@
 import { ALTS_WHITELIST, MAJOR_SYMBOLS, WHITELIST_MAP } from './altsData.js';
-import { aggregateCandlesByMinutes } from './rsiScannerEngine.js';
+
+function aggregateCandlesByMinutes(candles, targetMinutes = 45, minLeadingBars = 3) {
+  if (!candles || candles.length < minLeadingBars) return [];
+  const bucketMs = targetMinutes * 60 * 1000;
+  const buckets = new Map();
+
+  for (const c of candles) {
+    const bucketStart = Math.floor(c.time / bucketMs) * bucketMs;
+    if (!buckets.has(bucketStart)) {
+      buckets.set(bucketStart, []);
+    }
+    buckets.get(bucketStart).push(c);
+  }
+
+  const keys = Array.from(buckets.keys()).sort((a, b) => a - b);
+  const result = [];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const chunk = buckets.get(k).sort((a, b) => a.time - b.time);
+    if (i === 0 && chunk.length < minLeadingBars) continue;
+
+    let high = -Infinity;
+    let low = Infinity;
+    let vol = 0;
+    for (const b of chunk) {
+      if (b.high > high) high = b.high;
+      if (b.low < low) low = b.low;
+      vol += b.vol || 0;
+    }
+
+    result.push({
+      time: k,
+      open: chunk[0].open,
+      high,
+      low,
+      close: chunk[chunk.length - 1].close,
+      vol,
+    });
+  }
+  return result;
+}
 
 export const CONFLUENCE_ENGINE_VERSION = 5;
 export const CONFLUENCE_TIMEFRAMES = ['4h', '1d'];

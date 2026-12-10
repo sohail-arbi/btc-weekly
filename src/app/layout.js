@@ -2,7 +2,6 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import "./week-pattern.css";
 import "./wolf-levels.css";
-import "./alts-tape.css";
 
 
 const geistSans = Geist({
@@ -17,8 +16,8 @@ const geistMono = Geist_Mono({
 
 export const metadata = {
   title: "BTC Weekly — Wolf Terminal",
-  description: "Bitcoin weekly directional bias, key auction levels, session probabilities, and market radar.",
-  keywords: "btc weekly, wolf tape, key levels, pdh, pdl, pwh, pwl, weekly open, bitcoin levels",
+  description: "Bitcoin weekly directional bias, key auction levels, session probabilities, and statistical market structure.",
+  keywords: "btc weekly, key levels, pdh, pdl, pwh, pwl, weekly open, bitcoin levels, pivot finder, fractal finder",
   icons: {
     icon: [
       { url: '/icon.svg', type: 'image/svg+xml' },
