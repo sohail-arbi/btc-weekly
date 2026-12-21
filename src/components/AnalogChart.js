@@ -83,6 +83,7 @@ export default function AnalogChart({
   outcomeFilter,
   isLiveMode,
   completedUtcHours,
+  highlightedDate = null,
   onSelectHour,
   onSnapLatest,
 }) {
@@ -97,6 +98,7 @@ export default function AnalogChart({
     markers: [],
     labels: [],
     bandShapes: [],
+    highlightLine: null,
     width: 0,
     height: 0,
   });
@@ -307,8 +309,42 @@ export default function AnalogChart({
       sorted[1].y += 12;
     }
 
-    setOverlay({ markers, labels, bandShapes, width, height });
-  }, [analysis, openSec, anchorSec, closeSec, markerLabel, markerSub, outcomeFilter, pathViewMode]);
+    // Highlighted single analog path (pinned from the Closest Analogs table)
+    let highlightLine = null;
+    if (highlightedDate) {
+      const match = primary.matches.find((m) => m.date === highlightedDate);
+      if (match && match.path.length >= 2) {
+        const pts = [];
+        for (let i = 0; i < match.path.length; i++) {
+          const pt = match.path[i];
+          const x = ts.timeToCoordinate(anchorSec + pt.offsetMin * 60);
+          const y = series.priceToCoordinate(pt.price);
+          if (x === null || y === null) continue;
+          pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+        }
+        if (pts.length >= 2) {
+          highlightLine = {
+            points: pts.join(' '),
+            color: '#38bdf8',
+          };
+          const endX = ts.timeToCoordinate(closeSec);
+          const endY = series.priceToCoordinate(match.endPrice);
+          if (endX !== null && endY !== null && endY >= 20 && endY <= height - 30) {
+            const sign = match.endPct >= 0 ? '+' : '';
+            labels.push({
+              key: `hl-${match.date}`,
+              text: `★ ${match.displayDate} (${sign}${match.endPct.toFixed(1)}%)`,
+              color: '#38bdf8',
+              x: Math.min(Math.max(40, endX - 180), Math.max(40, width - 250)),
+              y: endY,
+            });
+          }
+        }
+      }
+    }
+
+    setOverlay({ markers, labels, bandShapes, highlightLine, width, height });
+  }, [analysis, openSec, anchorSec, closeSec, markerLabel, markerSub, outcomeFilter, pathViewMode, highlightedDate]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -637,7 +673,7 @@ export default function AnalogChart({
         <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
         {/* Resolution-independent SVG overlay for Percentile Fan Bands + Bold Median Lines */}
-        {overlay.width > 0 && overlay.bandShapes.length > 0 && (
+        {overlay.width > 0 && (overlay.bandShapes.length > 0 || overlay.highlightLine) && (
           <svg
             width={overlay.width}
             height={overlay.height}
@@ -661,6 +697,16 @@ export default function AnalogChart({
                 />
               </g>
             ))}
+            {overlay.highlightLine && (
+              <polyline
+                points={overlay.highlightLine.points}
+                fill="none"
+                stroke={overlay.highlightLine.color}
+                strokeWidth={2.5}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+            )}
           </svg>
         )}
 

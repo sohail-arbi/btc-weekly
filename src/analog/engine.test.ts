@@ -9,6 +9,7 @@ import {
   percentile,
   resolveTargetSession,
   runAnalogAnalysis,
+  runWalkForwardCalibration,
 } from './engine.ts';
 import { formatUtcHhmmWithPkt, utcHourToPkt } from './time.ts';
 import type { Candle } from './types.ts';
@@ -267,4 +268,38 @@ test('PKT conversion always adds +5 hours to UTC without DST', () => {
   assert.equal(utcHourToPkt(5), '10:00');
   assert.equal(utcHourToPkt(21), '02:00');
   assert.equal(formatUtcHhmmWithPkt('14:30'), '14:30 UTC (19:30 PKT)');
+});
+
+test('path range stats, sample quality, closestMatches, and walk-forward calibration work cleanly', () => {
+  const allCandles: Candle[] = [];
+  const start = Date.parse('2025-01-01T00:00:00.000Z');
+  for (let d = 0; d < 60; d++) {
+    const dateStr = new Date(start + d * ONE_DAY_MS).toISOString().slice(0, 10);
+    const isBreakout = d % 3 === 0;
+    allCandles.push(
+      ...makeUtcDayCandles(dateStr, 100000, {
+        morningHighDelta: 1500,
+        morningLowDelta: -800,
+        hour8CloseDelta: 500,
+        afternoonHighDelta: isBreakout ? 2600 : 1100,
+        afternoonLowDelta: isBreakout ? -200 : -1500,
+        closeDelta: isBreakout ? 2100 : -600,
+      })
+    );
+  }
+  const sessions = groupCandlesIntoUtcSessions(allCandles);
+  const cfg = { ...DEFAULT_ANALOG_CONFIG, compareAtHour: 8, dayFilter: 'all' as const, lookback: '5y' as const };
+  const analysis = runAnalogAnalysis(sessions, cfg);
+  assert.ok(analysis);
+  assert.ok(analysis.primary.allPathRange !== null);
+  assert.ok(analysis.primary.allPathRange.medMaxUpPct >= 0);
+  assert.ok(analysis.primary.allPathRange.medMaxDownPct >= 0);
+  assert.ok(analysis.primary.closestMatches.length === 10);
+  assert.equal(analysis.primary.sampleQuality.tier, 'strong');
+
+  const cal = runWalkForwardCalibration(sessions, cfg, 8, 20);
+  assert.ok(cal);
+  assert.ok(cal.testedDays > 0);
+  assert.ok(cal.brierScore >= 0 && cal.brierScore <= 1);
+  assert.ok(cal.recentDays.length > 0);
 });

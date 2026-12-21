@@ -136,6 +136,61 @@ export interface GroupPathSummary {
   endP75: number;
 }
 
+export interface GroupPathRangeStats {
+  count: number;
+  /** Median max upside from anchor after hour N (% >= 0) */
+  medMaxUpPct: number;
+  medMaxUpPrice: number;
+  /** 75th percentile max upside from anchor after hour N (% >= 0) */
+  p75MaxUpPct: number;
+  p75MaxUpPrice: number;
+  /** Median max downside from anchor after hour N (% >= 0, magnitude) */
+  medMaxDownPct: number;
+  medMaxDownPrice: number;
+  /** 75th percentile max downside from anchor after hour N (% >= 0, magnitude) */
+  p75MaxDownPct: number;
+  p75MaxDownPrice: number;
+  /** Median post-N high-low range (% of anchor) */
+  medRangePct: number;
+}
+
+export type SampleQualityTier = 'strong' | 'decent' | 'low';
+
+export interface SampleQuality {
+  tier: SampleQualityTier;
+  label: string;
+  detail: string;
+}
+
+export interface CalibrationDayResult {
+  date: string;
+  displayDate: string;
+  matches: number;
+  toleranceUsedPct: number;
+  predKeptPct: number;
+  actualOutcome: OutcomeKind;
+  hit: boolean;
+  stayedWithinKey: boolean | null;
+}
+
+export interface CalibrationResult {
+  testedDays: number;
+  compareAtHour: number;
+  mode: MatchMode;
+  hitCount: number;
+  hitRatePct: number;
+  avgPredKeptPct: number;
+  actualKeptPct: number;
+  actualKeptCount: number;
+  actualTookOutCount: number;
+  keyHoldCount: number;
+  keyHoldTotal: number;
+  keyHoldRatePct: number | null;
+  brierScore: number;
+  calibrationLabel: 'Well calibrated' | 'Moderate' | 'Noisy';
+  recentDays: CalibrationDayResult[];
+}
+
 export interface ModeMetrics {
   mode: MatchMode;
   keptLabel: string;
@@ -147,13 +202,18 @@ export interface ModeMetrics {
   totalMatches: number;
   samplePctOfAll: number;
   isSmallSample: boolean;
+  sampleQuality: SampleQuality;
   kept: GroupSummary;
   tookOut: GroupSummary;
   keptBands: GroupPathSummary | null;
   tookOutBands: GroupPathSummary | null;
+  allPathRange: GroupPathRangeStats | null;
+  keptPathRange: GroupPathRangeStats | null;
+  tookOutPathRange: GroupPathRangeStats | null;
   keyLevel: KeyLevelResult | null;
   breakout: BreakoutStats;
   matches: MatchedDay[];
+  closestMatches: MatchedDay[];
   highExtreme: MatchedDay | null;
   lowExtreme: MatchedDay | null;
   planSentences: string[];
@@ -493,6 +553,75 @@ function computeGroupPathBands(
   };
 }
 
+function computeGroupPathRangeStats(days: MatchedDay[], anchorPrice: number): GroupPathRangeStats | null {
+  if (!days.length) return null;
+  const maxUps: number[] = [];
+  const maxDowns: number[] = [];
+  const ranges: number[] = [];
+
+  for (let i = 0; i < days.length; i++) {
+    const path = days[i].path;
+    let maxPct = 0;
+    let minPct = 0;
+    for (let j = 0; j < path.length; j++) {
+      const pct = path[j].pctFromAnchor;
+      if (pct > maxPct) maxPct = pct;
+      if (pct < minPct) minPct = pct;
+    }
+    maxUps.push(maxPct);
+    maxDowns.push(Math.abs(minPct));
+    ranges.push(maxPct - minPct);
+  }
+
+  const medMaxUpPct = percentile(maxUps, 50) ?? 0;
+  const p75MaxUpPct = percentile(maxUps, 75) ?? 0;
+  const medMaxDownPct = percentile(maxDowns, 50) ?? 0;
+  const p75MaxDownPct = percentile(maxDowns, 75) ?? 0;
+  const medRangePct = percentile(ranges, 50) ?? 0;
+
+  return {
+    count: days.length,
+    medMaxUpPct,
+    medMaxUpPrice: anchorPrice * (1 + medMaxUpPct / 100),
+    p75MaxUpPct,
+    p75MaxUpPrice: anchorPrice * (1 + p75MaxUpPct / 100),
+    medMaxDownPct,
+    medMaxDownPrice: anchorPrice * (1 - medMaxDownPct / 100),
+    p75MaxDownPct,
+    p75MaxDownPrice: anchorPrice * (1 - p75MaxDownPct / 100),
+    medRangePct,
+  };
+}
+
+function computeSampleQuality(
+  totalMatches: number,
+  toleranceUsedPct: number,
+  keptPct: number,
+  tookOutPct: number,
+  minSampleSize: number
+): SampleQuality {
+  const skew = Math.abs(keptPct - tookOutPct);
+  if (totalMatches < minSampleSize) {
+    return {
+      tier: 'low',
+      label: 'LOW SAMPLE',
+      detail: `Only ${totalMatches} matched days — wide uncertainty`,
+    };
+  }
+  if (toleranceUsedPct <= 0.75 && skew >= 15) {
+    return {
+      tier: 'strong',
+      label: 'STRONG SAMPLE',
+      detail: `${totalMatches} days · tight ±${toleranceUsedPct.toFixed(2)}% match · clear ${Math.max(keptPct, tookOutPct).toFixed(0)}% lean`,
+    };
+  }
+  return {
+    tier: 'decent',
+    label: 'DECENT SAMPLE',
+    detail: `${totalMatches} days · ±${toleranceUsedPct.toFixed(2)}% tolerance · ${skew < 15 ? 'mixed split' : 'clear lean'}`,
+  };
+}
+
 function buildPlanSentences(
   mode: MatchMode,
   keyLevel: KeyLevelResult | null,
@@ -698,6 +827,17 @@ export function runModeAnalysis(
 
   const keptBands = computeGroupPathBands(keptDays, compareAtHour, targetSnapshot.anchorPrice);
   const tookOutBands = computeGroupPathBands(tookOutDays, compareAtHour, targetSnapshot.anchorPrice);
+  const allPathRange = computeGroupPathRangeStats(matches, targetSnapshot.anchorPrice);
+  const keptPathRange = computeGroupPathRangeStats(keptDays, targetSnapshot.anchorPrice);
+  const tookOutPathRange = computeGroupPathRangeStats(tookOutDays, targetSnapshot.anchorPrice);
+  const closestMatches = [...matches].sort((a, b) => a.matchDistance - b.matchDistance).slice(0, 10);
+  const sampleQuality = computeSampleQuality(
+    matches.length,
+    tol,
+    keptSummary.pctOfMatches,
+    tookOutSummary.pctOfMatches,
+    config.minSampleSize
+  );
 
   return {
     mode,
@@ -710,13 +850,18 @@ export function runModeAnalysis(
     totalMatches: matches.length,
     samplePctOfAll: candidates.length > 0 ? (matches.length / candidates.length) * 100 : 0,
     isSmallSample: matches.length < config.minSampleSize,
+    sampleQuality,
     kept: keptSummary,
     tookOut: tookOutSummary,
     keptBands,
     tookOutBands,
+    allPathRange,
+    keptPathRange,
+    tookOutPathRange,
     keyLevel,
     breakout,
     matches,
+    closestMatches,
     highExtreme,
     lowExtreme,
     planSentences,
@@ -821,5 +966,114 @@ export function runAnalogAnalysis(
     highMetrics,
     lowMetrics,
     eligibleDayCount: eligible.length,
+  };
+}
+
+/**
+ * Pure out-of-sample walk-forward calibration check over the last N completed sessions
+ * matching the current config (zero look-ahead: each test day only sees strictly earlier days).
+ * No SL/TP/fee assumptions — measures pure probability accuracy & KEY level hold rate.
+ */
+export function runWalkForwardCalibration(
+  sessions: UtcSession[],
+  config: AnalogConfig,
+  compareAtHour: number,
+  sampleDays: number = 60
+): CalibrationResult | null {
+  if (!sessions.length) return null;
+  const clampedHour = Math.max(1, Math.min(23, Math.round(compareAtHour)));
+  const isHigh = config.matchMode === 'similarHighs';
+
+  const allowedDays =
+    config.dayFilter === 'all'
+      ? null
+      : config.dayFilter === 'weekdays'
+      ? new Set([1, 2, 3, 4, 5])
+      : new Set(config.customWeekdays.length ? config.customWeekdays : [1, 2, 3, 4, 5]);
+
+  const completed = sessions.filter((s) => s.isComplete && (!allowedDays || allowedDays.has(s.dayOfWeek)));
+  const targets = completed.slice(-Math.max(10, Math.min(180, sampleDays)));
+  if (!targets.length) return null;
+
+  let hitCount = 0;
+  let predKeptSum = 0;
+  let actualKeptCount = 0;
+  let actualTookOutCount = 0;
+  let keyHoldCount = 0;
+  let keyHoldTotal = 0;
+  let brierSum = 0;
+  const dayResults: CalibrationDayResult[] = [];
+
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i];
+    const snap = computeSessionSnapshot(target, clampedHour);
+    if (!snap) continue;
+    const eligible = filterEligibleSessions(sessions, target, config);
+    if (eligible.length < 30) continue;
+
+    const res = runModeAnalysis(eligible, snap, clampedHour, config.matchMode, config);
+    if (res.totalMatches === 0) continue;
+
+    const actual = classifyHistoricalDay(target, snap, config.matchMode, clampedHour, snap.anchorPrice, 0);
+    const predKeptProb = res.kept.pctOfMatches / 100;
+    const predCall: OutcomeKind = res.kept.pctOfMatches >= 50 ? 'kept' : 'tookOut';
+    const hit = predCall === actual.outcome;
+    if (hit) hitCount++;
+
+    predKeptSum += res.kept.pctOfMatches;
+    const actualKeptBin = actual.outcome === 'kept' ? 1 : 0;
+    brierSum += Math.pow(predKeptProb - actualKeptBin, 2);
+
+    if (actual.outcome === 'kept') actualKeptCount++;
+    else actualTookOutCount++;
+
+    let stayedWithinKey: boolean | null = null;
+    if (actual.outcome === 'kept' && res.keyLevel) {
+      keyHoldTotal++;
+      const postCandles = target.candles.slice(snap.anchorCandleIndex + 1);
+      if (isHigh) {
+        const postMax = Math.max(...postCandles.map((c) => c.high));
+        stayedWithinKey = postMax <= res.keyLevel.price;
+      } else {
+        const postMin = Math.min(...postCandles.map((c) => c.low));
+        stayedWithinKey = postMin >= res.keyLevel.price;
+      }
+      if (stayedWithinKey) keyHoldCount++;
+    }
+
+    dayResults.push({
+      date: target.date,
+      displayDate: formatShortUtcDate(target.date),
+      matches: res.totalMatches,
+      toleranceUsedPct: res.toleranceUsedPct,
+      predKeptPct: res.kept.pctOfMatches,
+      actualOutcome: actual.outcome,
+      hit,
+      stayedWithinKey,
+    });
+  }
+
+  const testedDays = dayResults.length;
+  if (!testedDays) return null;
+  const brierScore = brierSum / testedDays;
+  const calibrationLabel: CalibrationResult['calibrationLabel'] =
+    brierScore <= 0.2 ? 'Well calibrated' : brierScore <= 0.24 ? 'Moderate' : 'Noisy';
+
+  return {
+    testedDays,
+    compareAtHour: clampedHour,
+    mode: config.matchMode,
+    hitCount,
+    hitRatePct: (hitCount / testedDays) * 100,
+    avgPredKeptPct: predKeptSum / testedDays,
+    actualKeptPct: (actualKeptCount / testedDays) * 100,
+    actualKeptCount,
+    actualTookOutCount,
+    keyHoldCount,
+    keyHoldTotal,
+    keyHoldRatePct: keyHoldTotal > 0 ? (keyHoldCount / keyHoldTotal) * 100 : null,
+    brierScore,
+    calibrationLabel,
+    recentDays: dayResults.slice(-14).reverse(),
   };
 }

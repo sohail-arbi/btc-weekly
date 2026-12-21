@@ -22,7 +22,7 @@ import {
   formatTimestampUtcPkt,
   utcHhmmToPkt,
 } from '@/analog/time';
-import { runAnalogAnalysis } from '@/analog/engine';
+import { runAnalogAnalysis, runWalkForwardCalibration } from '@/analog/engine';
 import AnalogChart from '@/components/AnalogChart';
 import {
   IconBlackFlag,
@@ -232,6 +232,9 @@ export default function AnalogExplorer() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [expandedHigh, setExpandedHigh] = useState(true);
   const [expandedLow, setExpandedLow] = useState(false);
+  const [highlightedDate, setHighlightedDate] = useState(null);
+  const [calibration, setCalibration] = useState(null);
+  const [calibrating, setCalibrating] = useState(false);
 
   const datasetRef = useRef(null);
   const abortRef = useRef(null);
@@ -556,8 +559,15 @@ export default function AnalogExplorer() {
                     outcomeFilter={outcomeFilter}
                     isLiveMode={analysis.isLiveMode}
                     completedUtcHours={completedUtcHours}
-                    onSelectHour={(hr) => updateConfig({ compareAtHour: hr })}
-                    onSnapLatest={() => updateConfig({ compareAtHour: null })}
+                    highlightedDate={highlightedDate}
+                    onSelectHour={(hr) => {
+                      setHighlightedDate(null);
+                      updateConfig({ compareAtHour: hr });
+                    }}
+                    onSnapLatest={() => {
+                      setHighlightedDate(null);
+                      updateConfig({ compareAtHour: null });
+                    }}
                   />
 
                   {/* Compact Snapshot Strip below chart */}
@@ -608,6 +618,311 @@ export default function AnalogExplorer() {
                         </div>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Expected Path Reach Map (Pure historical excursion stats, zero SL/fees) */}
+                  {(() => {
+                    const activeRange =
+                      outcomeFilter === 'kept'
+                        ? primary.keptPathRange
+                        : outcomeFilter === 'tookOut'
+                        ? primary.tookOutPathRange
+                        : primary.allPathRange;
+                    if (!activeRange) return null;
+                    const groupLabel =
+                      outcomeFilter === 'kept'
+                        ? primary.keptLabel
+                        : outcomeFilter === 'tookOut'
+                        ? primary.tookOutLabel
+                        : 'All matched days';
+                    return (
+                      <div
+                        style={{
+                          background: '#08080b',
+                          border: '1px solid var(--border)',
+                          borderRadius: 9,
+                          padding: '12px 14px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                            marginBottom: 8,
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: '0.66rem',
+                          }}
+                        >
+                          <span style={{ color: 'var(--text-muted)', letterSpacing: '0.06em' }}>
+                            PATH REACH MAP · {groupLabel.toUpperCase()} ({activeRange.count}d)
+                          </span>
+                          <span style={{ color: '#38bdf8' }}>
+                            Typical rest-of-day range: {activeRange.medRangePct.toFixed(2)}%
+                          </span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8 }}>
+                          {[
+                            { label: 'MEDIAN MAX UP', price: activeRange.medMaxUpPrice, pct: `+${activeRange.medMaxUpPct.toFixed(2)}%`, color: '#4ade80' },
+                            { label: '75TH MAX UP', price: activeRange.p75MaxUpPrice, pct: `+${activeRange.p75MaxUpPct.toFixed(2)}%`, color: '#22c55e' },
+                            { label: 'MEDIAN MAX DOWN', price: activeRange.medMaxDownPrice, pct: `-${activeRange.medMaxDownPct.toFixed(2)}%`, color: '#f87171' },
+                            { label: '75TH MAX DOWN', price: activeRange.p75MaxDownPrice, pct: `-${activeRange.p75MaxDownPct.toFixed(2)}%`, color: '#ef4444' },
+                          ].map((r) => (
+                            <div
+                              key={r.label}
+                              style={{
+                                background: '#0c0c12',
+                                border: '1px solid #181822',
+                                borderRadius: 6,
+                                padding: '8px 10px',
+                                fontFamily: 'var(--font-mono)',
+                              }}
+                            >
+                              <div style={{ fontSize: '0.58rem', color: 'var(--text-muted)', marginBottom: 2 }}>{r.label}</div>
+                              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#fff' }}>{formatPrice(r.price)}</div>
+                              <div style={{ fontSize: '0.68rem', color: r.color, fontWeight: 600 }}>{r.pct}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Top 10 Closest Analog Days Table (click to pin/highlight path on chart) */}
+                  {primary.closestMatches.length > 0 && (
+                    <div
+                      style={{
+                        background: '#08080b',
+                        border: '1px solid var(--border)',
+                        borderRadius: 9,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          padding: '10px 14px',
+                          borderBottom: '1px solid #16161d',
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.66rem',
+                        }}
+                      >
+                        <span style={{ color: 'var(--text-muted)', letterSpacing: '0.06em' }}>
+                          CLOSEST 10 ANALOG DAYS (CLICK ROW TO HIGHLIGHT PATH)
+                        </span>
+                        {highlightedDate && (
+                          <button
+                            type="button"
+                            onClick={() => setHighlightedDate(null)}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: '#38bdf8',
+                              fontFamily: 'var(--font-mono)',
+                              fontSize: '0.64rem',
+                              cursor: 'pointer',
+                              textDecoration: 'underline',
+                            }}
+                          >
+                            Clear highlight ({highlightedDate})
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
+                          <thead>
+                            <tr style={{ borderBottom: '1px solid #16161d', color: 'var(--text-muted)', textAlign: 'left' }}>
+                              <th style={{ padding: '7px 12px' }}>Date</th>
+                              <th style={{ padding: '7px 8px' }}>Day</th>
+                              <th style={{ padding: '7px 8px' }}>Outcome</th>
+                              <th style={{ padding: '7px 8px', textAlign: 'right' }}>To {analysis.compareAtHour}h</th>
+                              <th style={{ padding: '7px 8px', textAlign: 'right' }}>Close vs {analysis.compareAtHour}h</th>
+                              <th style={{ padding: '7px 12px', textAlign: 'right' }}>Peak Time (UTC / PKT)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {primary.closestMatches.map((m) => {
+                              const isHighlighted = highlightedDate === m.date;
+                              const isTookOut = m.outcome === 'tookOut';
+                              const peakUtcH = Math.floor(m.finalExtremeMinute / 60);
+                              const peakMin = m.finalExtremeMinute % 60;
+                              const peakUtc = `${String(peakUtcH).padStart(2, '0')}:${String(peakMin).padStart(2, '0')}`;
+                              const peakPkt = `${utcHourToPkt(peakUtcH).slice(0, 2)}:${String(peakMin).padStart(2, '0')}`;
+                              const moveSoFar =
+                                config.matchMode === 'similarHighs'
+                                  ? m.snapshot.highSoFarPct
+                                  : m.snapshot.lowSoFarPct;
+                              return (
+                                <tr
+                                  key={m.date}
+                                  onClick={() => setHighlightedDate((prev) => (prev === m.date ? null : m.date))}
+                                  style={{
+                                    cursor: 'pointer',
+                                    borderBottom: '1px solid #121218',
+                                    background: isHighlighted ? 'rgba(56,189,248,0.12)' : 'transparent',
+                                  }}
+                                >
+                                  <td style={{ padding: '7px 12px', color: isHighlighted ? '#38bdf8' : '#fff', fontWeight: isHighlighted ? 700 : 500 }}>
+                                    {isHighlighted ? '★ ' : ''}{m.displayDate}
+                                  </td>
+                                  <td style={{ padding: '7px 8px', color: 'var(--text-secondary)' }}>{DOW_SHORT[m.dayOfWeek]}</td>
+                                  <td style={{ padding: '7px 8px' }}>
+                                    <span
+                                      style={{
+                                        fontSize: '0.62rem',
+                                        fontWeight: 700,
+                                        padding: '2px 6px',
+                                        borderRadius: 4,
+                                        color: isTookOut ? '#4ade80' : '#f87171',
+                                        background: isTookOut ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)',
+                                      }}
+                                    >
+                                      {isTookOut ? 'BROKE' : 'KEPT'}
+                                    </span>
+                                  </td>
+                                  <td style={{ padding: '7px 8px', textAlign: 'right', color: 'var(--text-secondary)' }}>
+                                    {formatPct(moveSoFar)}
+                                  </td>
+                                  <td style={{ padding: '7px 8px', textAlign: 'right', color: m.endPct >= 0 ? '#4ade80' : '#f87171', fontWeight: 600 }}>
+                                    {formatPct(m.endPct)}
+                                  </td>
+                                  <td style={{ padding: '7px 12px', textAlign: 'right', color: 'var(--text-secondary)' }}>
+                                    {peakUtc} / {peakPkt} PKT
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* On-demand 60-Day Out-of-Sample Calibration Check (no SL/fees) */}
+                  <div
+                    style={{
+                      background: '#08080b',
+                      border: '1px solid var(--border)',
+                      borderRadius: 9,
+                      padding: '12px 14px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 10,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', fontWeight: 700, color: '#fff' }}>
+                          Out-of-Sample Calibration Check (Past 60 Days)
+                        </div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.64rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                          Tests current hour ({formatUtcHour(analysis.compareAtHour)} / {utcHourToPkt(analysis.compareAtHour)} PKT) &amp; filters using strictly earlier days only.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={calibrating}
+                        onClick={() => {
+                          setCalibrating(true);
+                          setTimeout(() => {
+                            try {
+                              const res = runWalkForwardCalibration(dataset.sessions, config, analysis.compareAtHour, 60);
+                              setCalibration(res);
+                            } finally {
+                              setCalibrating(false);
+                            }
+                          }, 20);
+                        }}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: 6,
+                          border: '1px solid #38bdf8',
+                          background: 'rgba(56,189,248,0.12)',
+                          color: '#38bdf8',
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {calibrating ? 'Testing 60 days...' : calibration ? 'Re-run 60-Day Check' : 'Run 60-Day Check'}
+                      </button>
+                    </div>
+
+                    {calibration && (
+                      <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: 8 }}>
+                          {[
+                            {
+                              label: 'CALL ACCURACY',
+                              value: `${calibration.hitRatePct.toFixed(0)}%`,
+                              sub: `${calibration.hitCount}/${calibration.testedDays} right`,
+                              color: calibration.hitRatePct >= 55 ? '#4ade80' : '#fbbf24',
+                            },
+                            {
+                              label: 'PRED vs ACTUAL KEPT',
+                              value: `${calibration.avgPredKeptPct.toFixed(0)}% / ${calibration.actualKeptPct.toFixed(0)}%`,
+                              sub: `${calibration.actualKeptCount} kept · ${calibration.actualTookOutCount} broke`,
+                              color: '#fff',
+                            },
+                            {
+                              label: 'KEY LEVEL HELD',
+                              value: calibration.keyHoldRatePct !== null ? `${calibration.keyHoldRatePct.toFixed(0)}%` : '--',
+                              sub: `${calibration.keyHoldCount}/${calibration.keyHoldTotal} kept days`,
+                              color: '#f59e0b',
+                            },
+                            {
+                              label: 'CALIBRATION',
+                              value: calibration.calibrationLabel,
+                              sub: `Brier ${calibration.brierScore.toFixed(3)}`,
+                              color: calibration.brierScore <= 0.2 ? '#4ade80' : calibration.brierScore <= 0.24 ? '#fbbf24' : '#f87171',
+                            },
+                          ].map((s) => (
+                            <div key={s.label} style={{ background: '#0c0c12', border: '1px solid #181822', borderRadius: 6, padding: '8px 10px', fontFamily: 'var(--font-mono)' }}>
+                              <div style={{ fontSize: '0.58rem', color: 'var(--text-muted)', marginBottom: 2 }}>{s.label}</div>
+                              <div style={{ fontSize: '0.88rem', fontWeight: 700, color: s.color }}>{s.value}</div>
+                              <div style={{ fontSize: '0.62rem', color: 'var(--text-secondary)' }}>{s.sub}</div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div>
+                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6rem', color: 'var(--text-muted)', marginBottom: 5 }}>
+                            MOST RECENT 14 TESTED DAYS ({formatUtcHour(calibration.compareAtHour)} UTC / {utcHourToPkt(calibration.compareAtHour)} PKT)
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                            {calibration.recentDays.map((d) => (
+                              <div
+                                key={d.date}
+                                title={`${d.displayDate}: Pred Kept ${d.predKeptPct.toFixed(0)}% · Actual ${d.actualOutcome === 'kept' ? 'KEPT' : 'BROKE'} · ${d.matches} matches`}
+                                style={{
+                                  fontFamily: 'var(--font-mono)',
+                                  fontSize: '0.62rem',
+                                  padding: '3px 7px',
+                                  borderRadius: 4,
+                                  border: `1px solid ${d.hit ? 'rgba(34,197,94,0.4)' : 'rgba(239,68,68,0.4)'}`,
+                                  background: d.hit ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)',
+                                  color: d.hit ? '#4ade80' : '#f87171',
+                                }}
+                              >
+                                {d.date.slice(5)} {d.hit ? '✓' : '✕'}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1077,6 +1392,36 @@ export default function AnalogExplorer() {
                       </div>
                     )}
                   </div>
+
+                  {/* Sample Quality Badge */}
+                  {(() => {
+                    const q = primary.sampleQuality;
+                    const c =
+                      q.tier === 'strong'
+                        ? { color: '#4ade80', bg: 'rgba(34,197,94,0.09)', border: 'rgba(34,197,94,0.35)' }
+                        : q.tier === 'decent'
+                        ? { color: '#38bdf8', bg: 'rgba(56,189,248,0.09)', border: 'rgba(56,189,248,0.35)' }
+                        : { color: '#fbbf24', bg: 'rgba(245,158,11,0.09)', border: 'rgba(245,158,11,0.35)' };
+                    return (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          padding: '7px 10px',
+                          borderRadius: 7,
+                          background: c.bg,
+                          border: `1px solid ${c.border}`,
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.65rem',
+                        }}
+                      >
+                        <span style={{ color: c.color, fontWeight: 800, whiteSpace: 'nowrap' }}>{q.label}</span>
+                        <span style={{ color: 'var(--text-secondary)', textAlign: 'right' }}>{q.detail}</span>
+                      </div>
+                    );
+                  })()}
 
                   {/* Plain-English PLAN Box */}
                   <div
