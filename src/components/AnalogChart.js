@@ -96,6 +96,8 @@ export default function AnalogChart({
 
   // Default to ultra-clean shaded path view ('bands' | 'top10' | 'all')
   const [pathViewMode, setPathViewMode] = useState('bands');
+  // Default to plotting ONLY the highest-probability path ('likely' | 'both')
+  const [bandScope, setBandScope] = useState('likely');
   const [fitVersion, setFitVersion] = useState(0);
   const [overlay, setOverlay] = useState({
     markers: [],
@@ -139,10 +141,17 @@ export default function AnalogChart({
     const closeS = openS + 24 * 3600;
 
     const activeSide = outcomeSide || (primary.mode === 'similarHighs' ? 'high' : 'low');
+    const sideBreakdown = primary.crossOutcomes?.[activeSide];
+    const tPct = sideBreakdown?.tookOut?.pctOfMatches ?? primary.tookOut.pctOfMatches;
+    const kPct = sideBreakdown?.kept?.pctOfMatches ?? primary.kept.pctOfMatches;
+    const dominantOutcome = tPct >= kPct ? 'tookOut' : 'kept';
+    const effectiveOutcome =
+      outcomeFilter !== 'all' ? outcomeFilter : bandScope === 'likely' ? dominantOutcome : 'all';
+
     const isMatchSide = (m) => {
-      if (outcomeFilter === 'all') return true;
+      if (effectiveOutcome === 'all') return true;
       const broke = activeSide === 'high' ? m.didTakeOutHigh : m.didTakeOutLow;
-      return outcomeFilter === 'tookOut' ? broke : !broke;
+      return effectiveOutcome === 'tookOut' ? broke : !broke;
     };
     const filtered = primary.matches.filter(isMatchSide);
 
@@ -181,7 +190,7 @@ export default function AnalogChart({
       markerLabel: mLabel,
       markerSub: mSub,
     };
-  }, [analysis, sessions, outcomeSide, outcomeFilter, pathViewMode]);
+  }, [analysis, sessions, outcomeSide, outcomeFilter, bandScope, pathViewMode]);
 
   const recomputeOverlay = useCallback(() => {
     const chart = chartRef.current;
@@ -238,26 +247,34 @@ export default function AnalogChart({
     const sideBreakdown = primary.crossOutcomes?.[activeSide];
     const tookOutBands = sideBreakdown?.tookOut?.bands || primary.tookOutBands;
     const keptBands = sideBreakdown?.kept?.bands || primary.keptBands;
+    const tPct = sideBreakdown?.tookOut?.pctOfMatches ?? primary.tookOut.pctOfMatches;
+    const kPct = sideBreakdown?.kept?.pctOfMatches ?? primary.kept.pctOfMatches;
+    const dominantOutcome = tPct >= kPct ? 'tookOut' : 'kept';
+    const effectiveOutcome =
+      outcomeFilter !== 'all' ? outcomeFilter : bandScope === 'likely' ? dominantOutcome : 'all';
+
+    const isTookOutBull = activeSide === 'high'; // Broke high = bullish, Broke low = bearish
+    const isKeptBull = activeSide === 'low';     // Kept low = bullish, Kept high = bearish
 
     const groups = [];
-    if ((outcomeFilter === 'all' || outcomeFilter === 'tookOut') && tookOutBands) {
+    if ((effectiveOutcome === 'all' || effectiveOutcome === 'tookOut') && tookOutBands) {
       groups.push({
         key: 'tookOut',
         label: activeSide === 'high' ? 'Broke high' : 'Broke low',
         bands: tookOutBands,
-        stroke: '#4ade80',
-        fillOuter: 'rgba(34, 197, 94, 0.08)',
-        fillInner: 'rgba(34, 197, 94, 0.22)',
+        stroke: isTookOutBull ? '#4ade80' : '#f87171',
+        fillOuter: isTookOutBull ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)',
+        fillInner: isTookOutBull ? 'rgba(34, 197, 94, 0.22)' : 'rgba(239, 68, 68, 0.22)',
       });
     }
-    if ((outcomeFilter === 'all' || outcomeFilter === 'kept') && keptBands) {
+    if ((effectiveOutcome === 'all' || effectiveOutcome === 'kept') && keptBands) {
       groups.push({
         key: 'kept',
         label: activeSide === 'high' ? 'Kept high' : 'Kept low',
         bands: keptBands,
-        stroke: '#f87171',
-        fillOuter: 'rgba(239, 68, 68, 0.08)',
-        fillInner: 'rgba(239, 68, 68, 0.22)',
+        stroke: isKeptBull ? '#4ade80' : '#f87171',
+        fillOuter: isKeptBull ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)',
+        fillInner: isKeptBull ? 'rgba(34, 197, 94, 0.22)' : 'rgba(239, 68, 68, 0.22)',
       });
     }
 
@@ -356,7 +373,7 @@ export default function AnalogChart({
     }
 
     setOverlay({ markers, labels, bandShapes, highlightLine, width, height });
-  }, [analysis, openSec, anchorSec, closeSec, markerLabel, markerSub, outcomeSide, outcomeFilter, pathViewMode, highlightedDate]);
+  }, [analysis, openSec, anchorSec, closeSec, markerLabel, markerSub, outcomeSide, outcomeFilter, bandScope, pathViewMode, highlightedDate]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -551,10 +568,11 @@ export default function AnalogChart({
       const lineW = pathViewMode === 'top10' ? 1.5 : 1;
 
       for (const match of visibleMatches) {
-        const isKept = match.outcome === 'kept';
-        const color = isKept
-          ? `rgba(239, 68, 68, ${alpha})`
-          : `rgba(34, 197, 94, ${alpha})`;
+        const brokeOnActive = activeSide === 'high' ? match.didTakeOutHigh : match.didTakeOutLow;
+        const isBullLine = activeSide === 'high' ? brokeOnActive : !brokeOnActive;
+        const color = isBullLine
+          ? `rgba(34, 197, 94, ${alpha})`
+          : `rgba(239, 68, 68, ${alpha})`;
 
         const ls = chart.addSeries(LineSeries, {
           color,
@@ -673,7 +691,7 @@ export default function AnalogChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeSide, outcomeFilter, targetSide, pathViewMode, fitVersion, recomputeOverlay]);
+  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeSide, outcomeFilter, bandScope, targetSide, pathViewMode, fitVersion, recomputeOverlay]);
 
   const hours = Array.from({ length: 23 }, (_, i) => i + 1);
   const activeHour = analysis?.compareAtHour ?? 8;
@@ -705,14 +723,41 @@ export default function AnalogChart({
         }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 10, height: 3, background: '#22c55e', borderRadius: 1, display: 'inline-block' }} />
-            {(analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.tookOutLabel) || 'Took out'} ({analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.tookOut?.count ?? analysis?.primary?.tookOut?.count ?? 0})
-          </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 10, height: 3, background: '#ef4444', borderRadius: 1, display: 'inline-block' }} />
-            {(analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.keptLabel) || 'Kept'} ({analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.kept?.count ?? analysis?.primary?.kept?.count ?? 0})
-          </span>
+          {(() => {
+            const p = analysis?.primary;
+            const side = outcomeSide || (p?.mode === 'similarHighs' ? 'high' : 'low');
+            const bd = p?.crossOutcomes?.[side];
+            const tCount = bd?.tookOut?.count ?? p?.tookOut?.count ?? 0;
+            const kCount = bd?.kept?.count ?? p?.kept?.count ?? 0;
+            const tPct = bd?.tookOut?.pctOfMatches ?? p?.tookOut?.pctOfMatches ?? 0;
+            const kPct = bd?.kept?.pctOfMatches ?? p?.kept?.pctOfMatches ?? 0;
+            const dom = tPct >= kPct ? 'tookOut' : 'kept';
+            const eff = outcomeFilter !== 'all' ? outcomeFilter : bandScope === 'likely' ? dom : 'all';
+            const tookIsBull = side === 'high';
+            const keptIsBull = side === 'low';
+            const showTook = eff === 'all' || eff === 'tookOut';
+            const showKept = eff === 'all' || eff === 'kept';
+            const tookLabel = bd?.tookOutLabel || (side === 'high' ? 'Took out high' : 'Took out low');
+            const keptLabel = bd?.keptLabel || (side === 'high' ? 'Kept high' : 'Kept low');
+            return (
+              <>
+                {showTook && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: tookIsBull ? '#4ade80' : '#f87171', fontWeight: eff !== 'all' ? 700 : 500 }}>
+                    <span style={{ width: 10, height: 3, background: tookIsBull ? '#22c55e' : '#ef4444', borderRadius: 1, display: 'inline-block' }} />
+                    {eff === 'tookOut' && outcomeFilter === 'all' ? (tookIsBull ? 'Most likely bullish: ' : 'Most likely bearish: ') : ''}
+                    {tookLabel} ({tCount} · {tPct.toFixed(0)}%)
+                  </span>
+                )}
+                {showKept && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: keptIsBull ? '#4ade80' : '#f87171', fontWeight: eff !== 'all' ? 700 : 500 }}>
+                    <span style={{ width: 10, height: 3, background: keptIsBull ? '#22c55e' : '#ef4444', borderRadius: 1, display: 'inline-block' }} />
+                    {eff === 'kept' && outcomeFilter === 'all' ? (keptIsBull ? 'Most likely bullish: ' : 'Most likely bearish: ') : ''}
+                    {keptLabel} ({kCount} · {kPct.toFixed(0)}%)
+                  </span>
+                )}
+              </>
+            );
+          })()}
           {analysis?.primary?.keyLevel && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#f59e0b' }}>
               <span style={{ width: 10, height: 2, background: '#f59e0b', display: 'inline-block' }} />
@@ -721,8 +766,38 @@ export default function AnalogChart({
           )}
         </div>
 
-        {/* Clean view switcher + Fit All Targets button */}
+        {/* Clean view switcher + Likely/Both + Fit All Targets button */}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          {outcomeFilter === 'all' && (
+            <div style={{ display: 'inline-flex', background: '#0d0d12', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
+              {[
+                { id: 'likely', label: 'Likely' },
+                { id: 'both', label: 'Both' },
+              ].map((s) => {
+                const active = bandScope === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setBandScope(s.id)}
+                    title={s.id === 'likely' ? 'Plot only the highest-probability path' : 'Show both bullish and bearish bands'}
+                    style={{
+                      padding: '3px 8px',
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '0.62rem',
+                      fontWeight: active ? 700 : 500,
+                      border: 'none',
+                      cursor: 'pointer',
+                      background: active ? '#f59e0b' : 'transparent',
+                      color: active ? '#000' : 'var(--text-muted)',
+                    }}
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div style={{ display: 'inline-flex', background: '#0d0d12', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
             {[
               { id: 'bands', label: 'Simple' },
