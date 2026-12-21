@@ -9,9 +9,16 @@ import {
   ColorType,
   CrosshairMode,
 } from 'lightweight-charts';
+import {
+  formatUtcHour,
+  utcHourToPkt,
+  formatUtcHourWithPkt,
+  PKT_OFFSET_MS,
+} from '@/analog/time';
 
 const FIFTEEN_MIN_SEC = 15 * 60;
-const MAX_OVERLAY_LINES = 140;
+const MAX_ALL_OVERLAY_LINES = 120;
+const TOP_N_CLOSEST = 10;
 
 function formatPriceShort(n) {
   if (!Number.isFinite(n)) return '--';
@@ -29,6 +36,47 @@ function formatUtcTick(sec) {
   return `${hh}:${mm}`;
 }
 
+function formatUtcPktCrosshair(sec) {
+  const d = new Date(sec * 1000);
+  const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+  const uh = String(d.getUTCHours()).padStart(2, '0');
+  const um = String(d.getUTCMinutes()).padStart(2, '0');
+  const p = new Date(sec * 1000 + PKT_OFFSET_MS);
+  const ph = String(p.getUTCHours()).padStart(2, '0');
+  const pm = String(p.getUTCMinutes()).padStart(2, '0');
+  return `${d.getUTCDate()} ${mon} · ${uh}:${um} UTC (${ph}:${pm} PKT)`;
+}
+
+function buildBandPolygon(points, upperKey, lowerKey, ts, series, anchorSec) {
+  const upper = [];
+  const lower = [];
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    const t = anchorSec + pt.offsetMin * 60;
+    const x = ts.timeToCoordinate(t);
+    const yUp = series.priceToCoordinate(pt[upperKey]);
+    const yLo = series.priceToCoordinate(pt[lowerKey]);
+    if (x === null || yUp === null || yLo === null) continue;
+    upper.push(`${x.toFixed(1)},${yUp.toFixed(1)}`);
+    lower.unshift(`${x.toFixed(1)},${yLo.toFixed(1)}`);
+  }
+  if (upper.length < 2) return '';
+  return [...upper, ...lower].join(' ');
+}
+
+function buildMedianPolyline(points, ts, series, anchorSec) {
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    const t = anchorSec + pt.offsetMin * 60;
+    const x = ts.timeToCoordinate(t);
+    const y = series.priceToCoordinate(pt.p50);
+    if (x === null || y === null) continue;
+    out.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return out.length >= 2 ? out.join(' ') : '';
+}
+
 export default function AnalogChart({
   sessions,
   analysis,
@@ -41,14 +89,21 @@ export default function AnalogChart({
   const wrapperRef = useRef(null);
   const containerRef = useRef(null);
   const chartRef = useRef(null);
-  const overlayRef = useRef({ markers: [], labels: [] });
+  const overlayRef = useRef({});
 
-  const [overlay, setOverlay] = useState({ markers: [], labels: [], width: 0, height: 0 });
+  // Default to ultra-clean Percentile Fan Bands ('bands' | 'top10' | 'all')
+  const [pathViewMode, setPathViewMode] = useState('bands');
+  const [overlay, setOverlay] = useState({
+    markers: [],
+    labels: [],
+    bandShapes: [],
+    width: 0,
+    height: 0,
+  });
   const [hoveredMatch, setHoveredMatch] = useState(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
-  // Prepare candles (prior 1-2 sessions for context + target session)
-  const { candleData, visibleMatches, openSec, anchorSec, closeSec, markerLabel } = useMemo(() => {
+  const { candleData, visibleMatches, openSec, anchorSec, closeSec, markerLabel, markerSub } = useMemo(() => {
     if (!analysis || !sessions?.length) {
       return {
         candleData: [],
@@ -57,6 +112,7 @@ export default function AnalogChart({
         anchorSec: 0,
         closeSec: 0,
         markerLabel: '',
+        markerSub: '',
       };
     }
 
@@ -77,28 +133,35 @@ export default function AnalogChart({
     const anchorS = openS + compareAtHour * 3600;
     const closeS = openS + 24 * 3600;
 
-    // Filter matches by outcome card selection
     const filtered = primary.matches.filter((m) =>
       outcomeFilter === 'all' ? true : m.outcome === outcomeFilter
     );
 
-    // Ensure extremes are always rendered even if > MAX_OVERLAY_LINES
-    let selected = filtered;
-    if (filtered.length > MAX_OVERLAY_LINES) {
-      const sorted = [...filtered].sort((a, b) => a.matchDistance - b.matchDistance);
-      const top = sorted.slice(0, MAX_OVERLAY_LINES - 2);
-      const topSet = new Set(top.map((m) => m.date));
-      const extremes = [...filtered].sort((a, b) => a.endPct - b.endPct);
-      if (extremes[0] && !topSet.has(extremes[0].date)) top.push(extremes[0]);
-      if (extremes[extremes.length - 1] && !topSet.has(extremes[extremes.length - 1].date)) {
-        top.push(extremes[extremes.length - 1]);
+    let selected = [];
+    if (pathViewMode === 'top10') {
+      selected = [...filtered].sort((a, b) => a.matchDistance - b.matchDistance).slice(0, TOP_N_CLOSEST);
+    } else if (pathViewMode === 'all') {
+      if (filtered.length > MAX_ALL_OVERLAY_LINES) {
+        const sorted = [...filtered].sort((a, b) => a.matchDistance - b.matchDistance);
+        const top = sorted.slice(0, MAX_ALL_OVERLAY_LINES - 2);
+        const topSet = new Set(top.map((m) => m.date));
+        const extremes = [...filtered].sort((a, b) => a.endPct - b.endPct);
+        if (extremes[0] && !topSet.has(extremes[0].date)) top.push(extremes[0]);
+        if (extremes[extremes.length - 1] && !topSet.has(extremes[extremes.length - 1].date)) {
+          top.push(extremes[extremes.length - 1]);
+        }
+        selected = top;
+      } else {
+        selected = filtered;
       }
-      selected = top;
     }
 
+    const utcStr = formatUtcHour(compareAtHour);
+    const pktStr = utcHourToPkt(compareAtHour);
     const mLabel = analysis.isLiveMode
       ? `Latest – ${compareAtHour}h in`
-      : `${String(compareAtHour).padStart(2, '0')}:00 UTC`;
+      : `${utcStr} UTC`;
+    const mSub = `${utcStr} UTC / ${pktStr} PKT`;
 
     return {
       candleData: cList,
@@ -107,67 +170,153 @@ export default function AnalogChart({
       anchorSec: anchorS,
       closeSec: closeS,
       markerLabel: mLabel,
+      markerSub: mSub,
     };
-  }, [analysis, sessions, outcomeFilter]);
+  }, [analysis, sessions, outcomeFilter, pathViewMode]);
 
   const recomputeOverlay = useCallback(() => {
     const chart = chartRef.current;
     const series = overlayRef.current.candleSeries;
     const wrap = wrapperRef.current;
-    if (!chart || !series || !wrap || !openSec) return;
+    if (!chart || !series || !wrap || !openSec || !analysis) return;
 
     const ts = chart.timeScale();
     const width = wrap.clientWidth;
     const height = wrap.clientHeight;
 
     const markerDefs = [
-      { key: 'open', time: openSec, text: 'Daily Open', sub: '00:00', color: 'rgba(148,163,184,0.45)', textColor: '#94a3b8' },
-      { key: 'anchor', time: anchorSec, text: markerLabel, sub: '', color: 'rgba(56,189,248,0.85)', textColor: '#38bdf8' },
-      { key: 'close', time: closeSec, text: 'Daily Close', sub: '24:00', color: 'rgba(148,163,184,0.45)', textColor: '#94a3b8' },
+      {
+        key: 'open',
+        time: openSec,
+        text: 'Daily Open',
+        sub: '00:00 UTC / 05:00 PKT',
+        color: 'rgba(148,163,184,0.45)',
+        textColor: '#94a3b8',
+      },
+      {
+        key: 'anchor',
+        time: anchorSec,
+        text: markerLabel,
+        sub: markerSub,
+        color: 'rgba(56,189,248,0.85)',
+        textColor: '#38bdf8',
+      },
+      {
+        key: 'close',
+        time: closeSec,
+        text: 'Daily Close',
+        sub: '24:00 UTC / 05:00 PKT',
+        color: 'rgba(148,163,184,0.45)',
+        textColor: '#94a3b8',
+      },
     ];
 
     const markers = markerDefs
       .map((m) => {
         const x = ts.timeToCoordinate(m.time);
-        if (x === null || x < -20 || x > width + 20) return null;
+        if (x === null || x < -40 || x > width + 40) return null;
         return { ...m, x };
       })
       .filter(Boolean);
 
+    // Compute SVG Fan Bands (10–90 outer, 25–75 inner) + bold Median line
+    const bandShapes = [];
     const labels = [];
-    const extList = overlayRef.current.extremeItems || [];
-    for (const item of extList) {
-      const x = ts.timeToCoordinate(item.endSec);
-      const y = series.priceToCoordinate(item.endPrice);
-      if (x === null || y === null) continue;
-      if (y < 14 || y > height - 30) continue;
-      labels.push({
-        key: item.key,
-        date: item.date,
-        text: item.text,
-        color: item.color,
-        x: Math.min(Math.max(40, x + 6), Math.max(40, width - 165)),
-        y,
+    const showBands = pathViewMode === 'bands';
+    const { primary } = analysis;
+
+    const groups = [];
+    if ((outcomeFilter === 'all' || outcomeFilter === 'tookOut') && primary.tookOutBands) {
+      groups.push({
+        key: 'tookOut',
+        label: 'Took out med',
+        bands: primary.tookOutBands,
+        stroke: '#4ade80',
+        fillOuter: 'rgba(34, 197, 94, 0.08)',
+        fillInner: 'rgba(34, 197, 94, 0.22)',
+      });
+    }
+    if ((outcomeFilter === 'all' || outcomeFilter === 'kept') && primary.keptBands) {
+      groups.push({
+        key: 'kept',
+        label: 'Kept med',
+        bands: primary.keptBands,
+        stroke: '#f87171',
+        fillOuter: 'rgba(239, 68, 68, 0.08)',
+        fillInner: 'rgba(239, 68, 68, 0.22)',
       });
     }
 
-    // Avoid overlapping extreme labels vertically
-    if (labels.length === 2 && Math.abs(labels[0].y - labels[1].y) < 18) {
-      labels[0].y -= 10;
-      labels[1].y += 10;
+    for (const g of groups) {
+      const polyOuter = showBands
+        ? buildBandPolygon(g.bands.points, 'p90', 'p10', ts, series, anchorSec)
+        : '';
+      const polyInner = showBands
+        ? buildBandPolygon(g.bands.points, 'p75', 'p25', ts, series, anchorSec)
+        : '';
+      const medLine = buildMedianPolyline(g.bands.points, ts, series, anchorSec);
+      if (medLine) {
+        bandShapes.push({
+          key: g.key,
+          polyOuter,
+          polyInner,
+          medLine,
+          stroke: g.stroke,
+          fillOuter: g.fillOuter,
+          fillInner: g.fillInner,
+        });
+      }
+
+      if (showBands) {
+        const endX = ts.timeToCoordinate(closeSec);
+        const endY = series.priceToCoordinate(g.bands.endP50);
+        if (endX !== null && endY !== null && endY >= 24 && endY <= height - 34) {
+          const sign = g.bands.endP50Pct >= 0 ? '+' : '';
+          labels.push({
+            key: `med-${g.key}`,
+            text: `${g.label} ${sign}${g.bands.endP50Pct.toFixed(1)}% (${formatPriceShort(g.bands.endP50)})`,
+            color: g.stroke,
+            x: Math.min(Math.max(40, endX - 188), Math.max(40, width - 270)),
+            y: endY,
+          });
+        }
+      }
     }
 
-    setOverlay({ markers, labels, width, height });
-  }, [openSec, anchorSec, closeSec, markerLabel]);
+    // In Top 10 or All mode, show clean extreme endpoint badges
+    if (!showBands) {
+      const extList = overlayRef.current.extremeItems || [];
+      for (const item of extList) {
+        const x = ts.timeToCoordinate(item.endSec);
+        const y = series.priceToCoordinate(item.endPrice);
+        if (x === null || y === null || y < 24 || y > height - 34) continue;
+        labels.push({
+          key: item.key,
+          text: item.text,
+          color: item.color,
+          x: Math.min(Math.max(40, x - 150), Math.max(40, width - 240)),
+          y,
+        });
+      }
+    }
 
-  // Create & rebuild chart when dataset / analysis / outcomeFilter changes
+    // Keep end labels from colliding vertically
+    if (labels.length === 2 && Math.abs(labels[0].y - labels[1].y) < 22) {
+      const sorted = [...labels].sort((a, b) => a.y - b.y);
+      sorted[0].y -= 12;
+      sorted[1].y += 12;
+    }
+
+    setOverlay({ markers, labels, bandShapes, width, height });
+  }, [analysis, openSec, anchorSec, closeSec, markerLabel, markerSub, outcomeFilter, pathViewMode]);
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el || !analysis || !candleData.length) return;
 
     const chart = createChart(el, {
       width: el.clientWidth,
-      height: el.clientHeight || 460,
+      height: el.clientHeight || 480,
       layout: {
         background: { type: ColorType.Solid, color: '#050505' },
         textColor: '#9ca3af',
@@ -175,41 +324,34 @@ export default function AnalogChart({
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: '#111116' },
-        horzLines: { color: '#111116' },
+        vertLines: { color: '#101015' },
+        horzLines: { color: '#101015' },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: 'rgba(56,189,248,0.4)', width: 1, style: LineStyle.Dashed },
-        horzLine: { color: 'rgba(56,189,248,0.4)', width: 1, style: LineStyle.Dashed },
+        vertLine: { color: 'rgba(56,189,248,0.45)', width: 1, style: LineStyle.Dashed },
+        horzLine: { color: 'rgba(56,189,248,0.45)', width: 1, style: LineStyle.Dashed },
       },
       rightPriceScale: {
         borderColor: '#1e1e24',
-        scaleMargins: { top: 0.12, bottom: 0.12 },
+        scaleMargins: { top: 0.14, bottom: 0.12 },
       },
       timeScale: {
         borderColor: '#1e1e24',
         timeVisible: true,
         secondsVisible: false,
-        rightOffset: 10,
+        rightOffset: 6,
         barSpacing: 7,
         tickMarkFormatter: (time) => formatUtcTick(Number(time)),
       },
       localization: {
-        timeFormatter: (time) => {
-          const d = new Date(Number(time) * 1000);
-          const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-          const hh = String(d.getUTCHours()).padStart(2, '0');
-          const mm = String(d.getUTCMinutes()).padStart(2, '0');
-          return `${d.getUTCDate()} ${mon} ${hh}:${mm} UTC`;
-        },
+        timeFormatter: (time) => formatUtcPktCrosshair(Number(time)),
       },
       handleScroll: { vertTouchDrag: false },
     });
 
     chartRef.current = chart;
 
-    // 1. Main 15m Candlestick series
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#22c55e',
       downColor: '#ef4444',
@@ -222,7 +364,7 @@ export default function AnalogChart({
     });
     candleSeries.setData(candleData);
 
-    // 2. Invisible future anchor line so Daily Close (24:00) is always on the time scale
+    // Spacer line so 24:00 UTC is always on the time axis
     const futurePoints = [];
     for (let t = anchorSec; t <= closeSec; t += FIFTEEN_MIN_SEC) {
       futurePoints.push({ time: t });
@@ -238,7 +380,7 @@ export default function AnalogChart({
       spacer.setData(futurePoints);
     }
 
-    // 3. Horizontal Key Lines (highSoFar/lowSoFar, KEY HIGH/LOW, extension percentiles)
+    // Horizontal Key Lines
     const { primary, targetSnapshot } = analysis;
     const isHigh = primary.mode === 'similarHighs';
     const extremePrice = isHigh ? targetSnapshot.highSoFar : targetSnapshot.lowSoFar;
@@ -263,12 +405,13 @@ export default function AnalogChart({
       });
     }
 
-    // Extension percentile dashed lines
-    const extColors = ['#4ade80', '#22c55e', '#16a34a'];
-    primary.breakout.extensionLevels.forEach((lvl, idx) => {
+    // Show 50% (bold dashed) and 25%/75% (subtle dashed) extension levels
+    primary.breakout.extensionLevels.forEach((lvl) => {
       candleSeries.createPriceLine({
         price: lvl.price,
-        color: isHigh ? extColors[idx % extColors.length] : '#f87171',
+        color: isHigh
+          ? lvl.percentile === 50 ? '#22c55e' : 'rgba(34,197,94,0.55)'
+          : lvl.percentile === 50 ? '#ef4444' : 'rgba(239,68,68,0.55)',
         lineWidth: lvl.percentile === 50 ? 2 : 1,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
@@ -276,45 +419,44 @@ export default function AnalogChart({
       });
     });
 
-    // 4. Analog overlay lines (one thin semi-transparent line per matched day)
+    // Individual analog lines ONLY in 'top10' or 'all' mode (keeps 'bands' ultra-clean!)
     const seriesToMatch = new Map();
-    const isHighMode = isHigh;
+    if (pathViewMode !== 'bands') {
+      const alpha = pathViewMode === 'top10' ? 0.62 : 0.12;
+      const lineW = pathViewMode === 'top10' ? 1.5 : 1;
 
-    const keptAlpha = outcomeFilter === 'kept' ? 0.55 : 0.30;
-    const tookAlpha = outcomeFilter === 'tookOut' ? 0.55 : 0.30;
+      for (const match of visibleMatches) {
+        const isKept = match.outcome === 'kept';
+        const color = isKept
+          ? `rgba(239, 68, 68, ${alpha})`
+          : `rgba(34, 197, 94, ${alpha})`;
 
-    for (const match of visibleMatches) {
-      const isKept = match.outcome === 'kept';
-      const color = isKept
-        ? `rgba(239, 68, 68, ${keptAlpha})`
-        : `rgba(34, 197, 94, ${tookAlpha})`;
+        const ls = chart.addSeries(LineSeries, {
+          color,
+          lineWidth: lineW,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+          autoscaleInfoProvider: () => null,
+        });
 
-      const ls = chart.addSeries(LineSeries, {
-        color,
-        lineWidth: 1,
-        priceLineVisible: false,
-        lastValueVisible: false,
-        crosshairMarkerVisible: false,
-        autoscaleInfoProvider: () => null, // Keep candles + key levels driving primary scale unless zoomed
-      });
-
-      const pts = [];
-      const seen = new Set();
-      for (const p of match.path) {
-        const t = anchorSec + p.offsetMin * 60;
-        if (t > closeSec || seen.has(t)) continue;
-        seen.add(t);
-        pts.push({ time: t, value: p.price });
-      }
-      if (pts.length >= 2) {
-        ls.setData(pts);
-        seriesToMatch.set(ls, match);
+        const pts = [];
+        const seen = new Set();
+        for (const p of match.path) {
+          const t = anchorSec + p.offsetMin * 60;
+          if (t > closeSec || seen.has(t)) continue;
+          seen.add(t);
+          pts.push({ time: t, value: p.price });
+        }
+        if (pts.length >= 2) {
+          ls.setData(pts);
+          seriesToMatch.set(ls, match);
+        }
       }
     }
 
-    // Track extreme endpoints for right-side labels
     const extremes = [];
-    if (visibleMatches.length > 0) {
+    if (pathViewMode !== 'bands' && visibleMatches.length > 0) {
       const sorted = [...visibleMatches].sort((a, b) => a.endPct - b.endPct);
       const lowEx = sorted[0];
       const highEx = sorted[sorted.length - 1];
@@ -322,7 +464,6 @@ export default function AnalogChart({
         const sign = highEx.endPct >= 0 ? '+' : '';
         extremes.push({
           key: 'high-ex',
-          date: highEx.date,
           endSec: closeSec,
           endPrice: highEx.endPrice,
           text: `${sign}${highEx.endPct.toFixed(1)}% ${highEx.displayDate}`,
@@ -333,7 +474,6 @@ export default function AnalogChart({
         const sign = lowEx.endPct >= 0 ? '+' : '';
         extremes.push({
           key: 'low-ex',
-          date: lowEx.date,
           endSec: closeSec,
           endPrice: lowEx.endPrice,
           text: `${sign}${lowEx.endPct.toFixed(1)}% ${lowEx.displayDate}`,
@@ -344,14 +484,12 @@ export default function AnalogChart({
 
     overlayRef.current = { candleSeries, extremeItems: extremes };
 
-    // Frame view from ~6h before Daily Open through Daily Close + right padding
-    const visibleFrom = Math.max(candleData[0].time, openSec - 8 * 3600);
-    const visibleTo = closeSec + 3 * 3600;
+    const visibleFrom = Math.max(candleData[0].time, openSec - 6 * 3600);
+    const visibleTo = closeSec + 2 * 3600;
     chart.timeScale().setVisibleRange({ from: visibleFrom, to: visibleTo });
 
-    // Tooltip on hover: find closest analog path price at hovered timestamp
     chart.subscribeCrosshairMove((param) => {
-      if (!param.point || !param.time || param.point.x < 0 || param.point.y < 0) {
+      if (pathViewMode === 'bands' || !param.point || !param.time || param.point.x < 0 || param.point.y < 0) {
         setHoveredMatch(null);
         return;
       }
@@ -384,19 +522,13 @@ export default function AnalogChart({
       });
 
       if (bestMatch) {
-        setHoveredMatch({
-          match: bestMatch,
-          value: bestVal,
-          pct: bestPct,
-          isHighMode,
-        });
+        setHoveredMatch({ match: bestMatch, value: bestVal, pct: bestPct });
         setTooltipPos({ x: param.point.x, y: param.point.y });
       } else {
         setHoveredMatch(null);
       }
     });
 
-    // Keep overlay synced during pan/zoom/resize
     const handleRange = () => recomputeOverlay();
     chart.timeScale().subscribeVisibleLogicalRangeChange(handleRange);
     chart.timeScale().subscribeVisibleTimeRangeChange(handleRange);
@@ -416,7 +548,7 @@ export default function AnalogChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeFilter, recomputeOverlay]);
+  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeFilter, pathViewMode, recomputeOverlay]);
 
   const hours = Array.from({ length: 23 }, (_, i) => i + 1);
   const activeHour = analysis?.compareAtHour ?? 8;
@@ -432,7 +564,7 @@ export default function AnalogChart({
         flexDirection: 'column',
       }}
     >
-      {/* Chart top mini-legend */}
+      {/* Top Bar: Legend + Clean Path Mode Switcher */}
       <div
         style={{
           padding: '8px 14px',
@@ -443,17 +575,17 @@ export default function AnalogChart({
           justifyContent: 'space-between',
           gap: 10,
           fontFamily: 'var(--font-mono)',
-          fontSize: '0.7rem',
+          fontSize: '0.68rem',
           color: 'var(--text-secondary)',
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 10, height: 2, background: '#22c55e', display: 'inline-block' }} />
+            <span style={{ width: 10, height: 3, background: '#22c55e', borderRadius: 1, display: 'inline-block' }} />
             Took out ({analysis?.primary?.tookOut?.count ?? 0})
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 10, height: 2, background: '#ef4444', display: 'inline-block' }} />
+            <span style={{ width: 10, height: 3, background: '#ef4444', borderRadius: 1, display: 'inline-block' }} />
             Kept ({analysis?.primary?.kept?.count ?? 0})
           </span>
           {analysis?.primary?.keyLevel && (
@@ -462,20 +594,77 @@ export default function AnalogChart({
               {analysis.primary.keyLevel.label} {formatPriceShort(analysis.primary.keyLevel.price)}
             </span>
           )}
-          <span style={{ color: 'var(--text-muted)' }}>
-            Showing {visibleMatches.length} path{visibleMatches.length === 1 ? '' : 's'}
+        </div>
+
+        {/* Clean view switcher */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'inline-flex', background: '#0d0d12', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
+            {[
+              { id: 'bands', label: 'Fan Bands' },
+              { id: 'top10', label: 'Top 10' },
+              { id: 'all', label: 'All Paths' },
+            ].map((m) => {
+              const active = pathViewMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setPathViewMode(m.id)}
+                  style={{
+                    padding: '3px 8px',
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '0.62rem',
+                    fontWeight: active ? 700 : 500,
+                    border: 'none',
+                    cursor: 'pointer',
+                    background: active ? '#38bdf8' : 'transparent',
+                    color: active ? '#000' : 'var(--text-muted)',
+                  }}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+          <span style={{ color: '#38bdf8', whiteSpace: 'nowrap' }}>
+            {analysis?.targetSession?.date} · {markerSub}
           </span>
         </div>
-        <span style={{ color: '#38bdf8' }}>
-          {analysis?.targetSession?.date} · {markerLabel}
-        </span>
       </div>
 
-      {/* Main Chart Canvas + SVG Overlay */}
-      <div ref={wrapperRef} style={{ position: 'relative', width: '100%', height: 470 }}>
+      {/* Main Chart Canvas + Crisp SVG Fan Band Overlay */}
+      <div ref={wrapperRef} style={{ position: 'relative', width: '100%', height: 480 }}>
         <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
-        {/* Vertical session markers */}
+        {/* Resolution-independent SVG overlay for Percentile Fan Bands + Bold Median Lines */}
+        {overlay.width > 0 && overlay.bandShapes.length > 0 && (
+          <svg
+            width={overlay.width}
+            height={overlay.height}
+            style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}
+          >
+            {overlay.bandShapes.map((shape) => (
+              <g key={shape.key}>
+                {shape.polyOuter && (
+                  <polygon points={shape.polyOuter} fill={shape.fillOuter} />
+                )}
+                {shape.polyInner && (
+                  <polygon points={shape.polyInner} fill={shape.fillInner} />
+                )}
+                <polyline
+                  points={shape.medLine}
+                  fill="none"
+                  stroke={shape.stroke}
+                  strokeWidth={pathViewMode === 'bands' ? 2.5 : 2}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              </g>
+            ))}
+          </svg>
+        )}
+
+        {/* Vertical session markers with UTC + PKT */}
         {overlay.markers.map((m) => (
           <div
             key={m.key}
@@ -498,28 +687,30 @@ export default function AnalogChart({
                 right: m.key === 'close' ? 4 : undefined,
                 whiteSpace: 'nowrap',
                 fontFamily: 'var(--font-mono)',
-                fontSize: '0.64rem',
+                fontSize: '0.62rem',
                 fontWeight: 700,
                 color: m.textColor,
-                background: 'rgba(5,5,5,0.86)',
+                background: 'rgba(5,5,5,0.9)',
                 border: `1px solid ${m.color}`,
-                borderRadius: 3,
-                padding: '1px 5px',
+                borderRadius: 4,
+                padding: '2px 6px',
+                lineHeight: 1.25,
               }}
             >
-              {m.text}{m.sub ? ` ${m.sub}` : ''}
+              <div>{m.text}</div>
+              <div style={{ fontSize: '0.56rem', fontWeight: 500, opacity: 0.85 }}>{m.sub}</div>
             </div>
           </div>
         ))}
 
-        {/* Extreme-end path labels */}
+        {/* End-of-path badges (Median close in Fan mode, Extremes in Top 10 / All) */}
         {overlay.labels.map((lbl) => (
           <div
             key={lbl.key}
             style={{
               position: 'absolute',
               left: lbl.x,
-              top: lbl.y - 9,
+              top: lbl.y - 10,
               pointerEvents: 'none',
               zIndex: 4,
               whiteSpace: 'nowrap',
@@ -527,22 +718,44 @@ export default function AnalogChart({
               fontSize: '0.64rem',
               fontWeight: 700,
               color: lbl.color,
-              background: 'rgba(5,5,5,0.9)',
-              border: `1px solid ${lbl.color}55`,
-              borderRadius: 3,
-              padding: '1px 5px',
+              background: 'rgba(5,5,5,0.92)',
+              border: `1px solid ${lbl.color}77`,
+              borderRadius: 4,
+              padding: '2px 6px',
             }}
           >
             {lbl.text}
           </div>
         ))}
 
-        {/* Hover tooltip for matched analog day */}
+        {/* Band explanation hint in bottom-left */}
+        {pathViewMode === 'bands' && (
+          <div
+            style={{
+              position: 'absolute',
+              left: 10,
+              bottom: 34,
+              pointerEvents: 'none',
+              zIndex: 4,
+              fontFamily: 'var(--font-mono)',
+              fontSize: '0.6rem',
+              color: 'var(--text-muted)',
+              background: 'rgba(5,5,5,0.82)',
+              border: '1px solid #1e1e24',
+              borderRadius: 4,
+              padding: '2px 7px',
+            }}
+          >
+            Solid line = median · Dark band = 25–75% · Faint band = 10–90%
+          </div>
+        )}
+
+        {/* Hover tooltip for Top 10 / All modes */}
         {hoveredMatch && (
           <div
             style={{
               position: 'absolute',
-              left: Math.min(tooltipPos.x + 14, Math.max(12, overlay.width - 210)),
+              left: Math.min(tooltipPos.x + 14, Math.max(12, overlay.width - 220)),
               top: Math.max(12, tooltipPos.y - 54),
               pointerEvents: 'none',
               zIndex: 10,
@@ -553,7 +766,7 @@ export default function AnalogChart({
               fontFamily: 'var(--font-mono)',
               fontSize: '0.7rem',
               boxShadow: '0 8px 24px rgba(0,0,0,0.65)',
-              minWidth: 180,
+              minWidth: 190,
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 3 }}>
@@ -572,13 +785,13 @@ export default function AnalogChart({
               ({hoveredMatch.pct >= 0 ? '+' : ''}{hoveredMatch.pct.toFixed(2)}%)
             </div>
             <div style={{ color: 'var(--text-muted)', fontSize: '0.65rem', marginTop: 2 }}>
-              Final close: {hoveredMatch.match.endPct >= 0 ? '+' : ''}{hoveredMatch.match.endPct.toFixed(2)}% vs {activeHour}h
+              Final close: {hoveredMatch.match.endPct >= 0 ? '+' : ''}{hoveredMatch.match.endPct.toFixed(2)}% vs {formatUtcHour(activeHour)}
             </div>
           </div>
         )}
       </div>
 
-      {/* Hourly Scrubber Dots (1..23 UTC) */}
+      {/* Hourly Scrubber Dots (1..23 UTC with PKT companion) */}
       <div
         style={{
           padding: '10px 14px 12px',
@@ -592,17 +805,19 @@ export default function AnalogChart({
         <div
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: 8,
             fontFamily: 'var(--font-mono)',
             fontSize: '0.66rem',
             color: 'var(--text-muted)',
           }}
         >
-          <span>COMPARE AT HOUR SCRUBBER (UTC)</span>
+          <span>COMPARE AT HOUR SCRUBBER (UTC / PKT)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ color: '#fff', fontWeight: 600 }}>
-              {String(activeHour).padStart(2, '0')}:00 UTC {isLiveMode ? '(Live)' : '(Manual)'}
+              {formatUtcHourWithPkt(activeHour)} {isLiveMode ? '(Live)' : '(Manual)'}
             </span>
             {!isLiveMode && (
               <button
@@ -642,12 +857,12 @@ export default function AnalogChart({
                 key={h}
                 type="button"
                 onClick={() => onSelectHour(h)}
-                title={`Compare at ${String(h).padStart(2, '0')}:00 UTC`}
+                title={`Compare at ${formatUtcHourWithPkt(h)}`}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
-                  gap: 4,
+                  gap: 3,
                   background: 'transparent',
                   border: 'none',
                   padding: '4px 0',
@@ -667,12 +882,13 @@ export default function AnalogChart({
                 <span
                   style={{
                     fontFamily: 'var(--font-mono)',
-                    fontSize: '0.58rem',
+                    fontSize: '0.56rem',
                     color: isActive ? '#38bdf8' : h % 4 === 0 ? '#9ca3af' : 'transparent',
                     fontWeight: isActive ? 700 : 400,
+                    lineHeight: 1.1,
                   }}
                 >
-                  {h}
+                  {h}h
                 </span>
               </button>
             );

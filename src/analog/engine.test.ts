@@ -10,6 +10,7 @@ import {
   resolveTargetSession,
   runAnalogAnalysis,
 } from './engine.ts';
+import { formatUtcHhmmWithPkt, utcHourToPkt } from './time.ts';
 import type { Candle } from './types.ts';
 
 function makeUtcDayCandles(
@@ -254,4 +255,16 @@ test('runAnalogAnalysis auto-widens tolerance and computes stats + plan', () => 
   assert.ok(analysis.primary.breakout.histogram.length === 24);
   assert.ok(analysis.primary.breakout.afterCutoffPct === 100); // all breakouts peaked at 16:00 >= 14:30
   assert.ok(analysis.primary.planSentences.length >= 2);
+  assert.ok(analysis.primary.planSentences.some((s) => s.includes('19:30 PKT')));
+  assert.ok(analysis.primary.keptBands && analysis.primary.keptBands.points.length >= 2);
+  assert.ok(analysis.primary.tookOutBands && analysis.primary.tookOutBands.points.length >= 2);
+  const samplePt = analysis.primary.keptBands.points[analysis.primary.keptBands.points.length - 1];
+  assert.ok(samplePt.p10 <= samplePt.p25 && samplePt.p25 <= samplePt.p50 && samplePt.p50 <= samplePt.p75 && samplePt.p75 <= samplePt.p90);
+});
+
+test('PKT conversion always adds +5 hours to UTC without DST', () => {
+  assert.equal(utcHourToPkt(0), '05:00');
+  assert.equal(utcHourToPkt(5), '10:00');
+  assert.equal(utcHourToPkt(21), '02:00');
+  assert.equal(formatUtcHhmmWithPkt('14:30'), '14:30 UTC (19:30 PKT)');
 });

@@ -2,6 +2,7 @@ import type { AnalogConfig, MatchMode } from './config.ts';
 import { parseTimingCutoffMinutes } from './config.ts';
 import type { Candle, UtcSession } from './types.ts';
 import { FIFTEEN_MIN_MS, ONE_DAY_MS, getCompletedUtcHours } from './dataLoader.ts';
+import { formatUtcHhmmWithPkt } from './time.ts';
 
 export type OutcomeKind = 'kept' | 'tookOut';
 export type OutcomeFilter = 'all' | 'kept' | 'tookOut';
@@ -115,6 +116,26 @@ export interface BreakoutStats {
   extensionLevels: PercentileLevel[];
 }
 
+export interface PathBandPoint {
+  offsetMin: number;
+  utcHour: number;
+  p10: number;
+  p25: number;
+  p50: number;
+  p75: number;
+  p90: number;
+  p50Pct: number;
+}
+
+export interface GroupPathSummary {
+  count: number;
+  points: PathBandPoint[];
+  endP50: number;
+  endP50Pct: number;
+  endP25: number;
+  endP75: number;
+}
+
 export interface ModeMetrics {
   mode: MatchMode;
   keptLabel: string;
@@ -128,6 +149,8 @@ export interface ModeMetrics {
   isSmallSample: boolean;
   kept: GroupSummary;
   tookOut: GroupSummary;
+  keptBands: GroupPathSummary | null;
+  tookOutBands: GroupPathSummary | null;
   keyLevel: KeyLevelResult | null;
   breakout: BreakoutStats;
   matches: MatchedDay[];
@@ -410,6 +433,66 @@ function formatPricePlain(n: number): string {
   return Math.round(n).toLocaleString('en-US');
 }
 
+function computeGroupPathBands(
+  days: MatchedDay[],
+  compareAtHour: number,
+  anchorPrice: number
+): GroupPathSummary | null {
+  if (!days.length) return null;
+  const maxOffset = Math.max(15, (24 - compareAtHour) * 60);
+  const buckets = new Map<number, number[]>();
+
+  for (let i = 0; i < days.length; i++) {
+    const path = days[i].path;
+    for (let j = 0; j < path.length; j++) {
+      const pt = path[j];
+      if (pt.offsetMin < 0 || pt.offsetMin > maxOffset) continue;
+      const bucketKey = Math.round(pt.offsetMin / 15) * 15;
+      let arr = buckets.get(bucketKey);
+      if (!arr) {
+        arr = [];
+        buckets.set(bucketKey, arr);
+      }
+      arr.push(pt.pctFromAnchor);
+    }
+  }
+
+  const sortedOffsets = Array.from(buckets.keys()).sort((a, b) => a - b);
+  if (sortedOffsets.length < 2) return null;
+
+  const points: PathBandPoint[] = [];
+  for (const offsetMin of sortedOffsets) {
+    const vals = buckets.get(offsetMin)!;
+    if (vals.length === 0) continue;
+    const p10Pct = percentile(vals, 10) ?? 0;
+    const p25Pct = percentile(vals, 25) ?? 0;
+    const p50Pct = percentile(vals, 50) ?? 0;
+    const p75Pct = percentile(vals, 75) ?? 0;
+    const p90Pct = percentile(vals, 90) ?? 0;
+    points.push({
+      offsetMin,
+      utcHour: compareAtHour + offsetMin / 60,
+      p10: anchorPrice * (1 + p10Pct / 100),
+      p25: anchorPrice * (1 + p25Pct / 100),
+      p50: anchorPrice * (1 + p50Pct / 100),
+      p75: anchorPrice * (1 + p75Pct / 100),
+      p90: anchorPrice * (1 + p90Pct / 100),
+      p50Pct,
+    });
+  }
+
+  if (points.length < 2) return null;
+  const last = points[points.length - 1];
+  return {
+    count: days.length,
+    points,
+    endP50: last.p50,
+    endP50Pct: last.p50Pct,
+    endP25: last.p25,
+    endP75: last.p75,
+  };
+}
+
 function buildPlanSentences(
   mode: MatchMode,
   keyLevel: KeyLevelResult | null,
@@ -446,7 +529,7 @@ function buildPlanSentences(
     const noun = isHigh ? 'high' : 'low';
     const verb = isHigh ? 'breakout' : 'breakdown';
     sentences.push(
-      `${breakout.afterCutoffPct.toFixed(0)}% of ${verb} days made their ${noun} after ${breakout.timingCutoffUtc} UTC.`
+      `${breakout.afterCutoffPct.toFixed(0)}% of ${verb} days made their ${noun} after ${formatUtcHhmmWithPkt(breakout.timingCutoffUtc)}.`
     );
     const p50 = breakout.extensionLevels.find((l) => l.percentile === 50);
     if (p50) {
@@ -613,6 +696,9 @@ export function runModeAnalysis(
     matches.length
   );
 
+  const keptBands = computeGroupPathBands(keptDays, compareAtHour, targetSnapshot.anchorPrice);
+  const tookOutBands = computeGroupPathBands(tookOutDays, compareAtHour, targetSnapshot.anchorPrice);
+
   return {
     mode,
     keptLabel: isHigh ? 'Kept the high' : 'Kept the low',
@@ -626,6 +712,8 @@ export function runModeAnalysis(
     isSmallSample: matches.length < config.minSampleSize,
     kept: keptSummary,
     tookOut: tookOutSummary,
+    keptBands,
+    tookOutBands,
     keyLevel,
     breakout,
     matches,

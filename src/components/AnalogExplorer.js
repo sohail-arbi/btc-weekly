@@ -14,8 +14,14 @@ import {
   refreshLatestCandles,
   clearAnalogIdbCache,
   getCompletedUtcHours,
-  toUtcDateKey,
 } from '@/analog/dataLoader';
+import {
+  formatUtcHour,
+  utcHourToPkt,
+  formatUtcHhmmWithPkt,
+  formatTimestampUtcPkt,
+  utcHhmmToPkt,
+} from '@/analog/time';
 import { runAnalogAnalysis } from '@/analog/engine';
 import AnalogChart from '@/components/AnalogChart';
 import {
@@ -46,12 +52,6 @@ function formatPct(n, decimals = 2) {
   return `${n >= 0 ? '+' : ''}${n.toFixed(decimals)}%`;
 }
 
-function formatUtcTimeShort(ms) {
-  if (!ms) return '--';
-  const d = new Date(ms);
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
-}
-
 function formatAssetTitle(symbol) {
   if (symbol === 'BTCUSDT') return 'Bitcoin';
   if (symbol === 'ETHUSDT') return 'Ethereum';
@@ -72,7 +72,7 @@ function TimingHistogram({ histogram, cutoffUtc, accentColor }) {
           return (
             <div
               key={b.hour}
-              title={`${b.label}:00 UTC — ${b.count} day${b.count === 1 ? '' : 's'} (${b.pct.toFixed(0)}%)`}
+              title={`${formatUtcHour(b.hour)} UTC (${utcHourToPkt(b.hour)} PKT) — ${b.count} day${b.count === 1 ? '' : 's'} (${b.pct.toFixed(0)}%)`}
               style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}
             >
               <div
@@ -91,15 +91,15 @@ function TimingHistogram({ histogram, cutoffUtc, accentColor }) {
           display: 'flex',
           justifyContent: 'space-between',
           fontFamily: 'var(--font-mono)',
-          fontSize: '0.6rem',
+          fontSize: '0.58rem',
           color: 'var(--text-muted)',
           marginTop: 4,
         }}
       >
-        <span>00h</span>
+        <span>00h / 05 PKT</span>
         <span>06h</span>
         <span>12h</span>
-        <span style={{ color: accentColor }}>{cutoffUtc}</span>
+        <span style={{ color: accentColor }}>{cutoffUtc} / {utcHhmmToPkt(cutoffUtc)}</span>
         <span>23h</span>
       </div>
     </div>
@@ -149,7 +149,7 @@ function MetricAccordion({ title, metrics, cutoffUtc, expanded, onToggle, isDeta
                 Final {isHigh ? 'high' : 'low'} timing (breakout days)
               </span>
               <span style={{ color: accent, fontWeight: 700 }}>
-                {metrics.breakout.afterCutoffPct.toFixed(0)}% after {cutoffUtc}
+                {metrics.breakout.afterCutoffPct.toFixed(0)}% after {cutoffUtc} ({utcHhmmToPkt(cutoffUtc)} PKT)
               </span>
             </div>
             <TimingHistogram histogram={metrics.breakout.histogram} cutoffUtc={cutoffUtc} accentColor={accent} />
@@ -569,19 +569,19 @@ export default function AnalogExplorer() {
                     }}
                   >
                     {[
-                      { label: 'OPEN (00:00 UTC)', value: formatPrice(analysis.targetSnapshot.open), color: '#fff' },
+                      { label: 'OPEN (00:00 UTC / 05:00 PKT)', value: formatPrice(analysis.targetSnapshot.open), color: '#fff' },
                       {
-                        label: `HIGH SO FAR (${analysis.targetSnapshot.hourOfHighSoFar.toFixed(1)}h)`,
+                        label: `HIGH SO FAR (${analysis.targetSnapshot.hourOfHighSoFar.toFixed(1)}h UTC)`,
                         value: `${formatPrice(analysis.targetSnapshot.highSoFar)} (${formatPct(analysis.targetSnapshot.highSoFarPct)})`,
                         color: '#4ade80',
                       },
                       {
-                        label: `LOW SO FAR (${analysis.targetSnapshot.hourOfLowSoFar.toFixed(1)}h)`,
+                        label: `LOW SO FAR (${analysis.targetSnapshot.hourOfLowSoFar.toFixed(1)}h UTC)`,
                         value: `${formatPrice(analysis.targetSnapshot.lowSoFar)} (${formatPct(analysis.targetSnapshot.lowSoFarPct)})`,
                         color: '#f87171',
                       },
                       {
-                        label: `ANCHOR (${analysis.compareAtHour}h CLOSE)`,
+                        label: `ANCHOR (${formatUtcHour(analysis.compareAtHour)} / ${utcHourToPkt(analysis.compareAtHour)} PKT)`,
                         value: `${formatPrice(analysis.targetSnapshot.anchorPrice)}`,
                         color: '#38bdf8',
                       },
@@ -619,8 +619,8 @@ export default function AnalogExplorer() {
                       <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>
                         {formatAssetTitle(config.symbol)} · Daily Candle
                       </div>
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                        {config.exchange.toUpperCase()} · {toUtcDateKey(dataset.meta.fetchedAtMs)} {formatUtcTimeShort(dataset.meta.fetchedAtMs)}
+                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.64rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                        {config.exchange.toUpperCase()} · {formatTimestampUtcPkt(dataset.meta.fetchedAtMs)}
                       </div>
                     </div>
 
@@ -718,7 +718,7 @@ export default function AnalogExplorer() {
                       >
                         {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => (
                           <option key={h} value={h}>
-                            {String(h).padStart(2, '0')}:00 UTC ({h}h in)
+                            {formatUtcHour(h)} UTC / {utcHourToPkt(h)} PKT ({h}h)
                           </option>
                         ))}
                       </select>
@@ -1027,12 +1027,13 @@ export default function AnalogExplorer() {
                           />
                         </label>
 
-                        {/* Timing Cutoff UTC */}
+                        {/* Timing Cutoff UTC / PKT */}
                         <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-secondary)' }}>
-                          <span>Timing Cutoff (UTC)</span>
+                          <span>Cutoff ({utcHhmmToPkt(config.timingCutoffUtc)} PKT)</span>
                           <input
                             type="text"
                             value={config.timingCutoffUtc}
+                            title={formatUtcHhmmWithPkt(config.timingCutoffUtc)}
                             onChange={(e) => {
                               const v = e.target.value;
                               if (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) || v.length <= 5) {
