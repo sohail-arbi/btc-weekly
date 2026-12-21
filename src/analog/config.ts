@@ -131,7 +131,8 @@ export function loadAnalogConfig(): AnalogConfig {
   try {
     const raw = window.localStorage.getItem(ANALOG_CONFIG_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_ANALOG_CONFIG };
-    return sanitizeConfig(JSON.parse(raw));
+    // Always start in live Auto UTC mode on page load; manual compareAtHour only lasts for the current view.
+    return { ...sanitizeConfig(JSON.parse(raw)), compareAtHour: null };
   } catch {
     return { ...DEFAULT_ANALOG_CONFIG };
   }
@@ -140,7 +141,8 @@ export function loadAnalogConfig(): AnalogConfig {
 export function saveAnalogConfig(config: AnalogConfig): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(ANALOG_CONFIG_STORAGE_KEY, JSON.stringify(sanitizeConfig(config)));
+    const sanitized = { ...sanitizeConfig(config), compareAtHour: null };
+    window.localStorage.setItem(ANALOG_CONFIG_STORAGE_KEY, JSON.stringify(sanitized));
   } catch {
     // Ignore storage quota or private browsing errors
   }

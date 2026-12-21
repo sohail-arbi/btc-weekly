@@ -913,8 +913,8 @@ export default function AnalogChart({
         >
           <span>COMPARE AT HOUR SCRUBBER (UTC / PKT)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ color: '#fff', fontWeight: 600 }}>
-              {formatUtcHourWithPkt(activeHour)} {isLiveMode ? '(Live)' : '(Manual)'}
+            <span style={{ color: isLiveMode ? '#4ade80' : '#fff', fontWeight: 600 }}>
+              {formatUtcHourWithPkt(activeHour)} {isLiveMode ? '(Auto UTC)' : '(Manual)'}
             </span>
             {!isLiveMode && (
               <button
@@ -932,7 +932,7 @@ export default function AnalogChart({
                   cursor: 'pointer',
                 }}
               >
-                Latest
+                Auto UTC
               </button>
             )}
           </div>
@@ -953,8 +953,8 @@ export default function AnalogChart({
               <button
                 key={h}
                 type="button"
-                onClick={() => onSelectHour(h)}
-                title={`Compare at ${formatUtcHourWithPkt(h)}`}
+                onClick={() => (isLiveDot ? onSnapLatest() : onSelectHour(h))}
+                title={isLiveDot ? `Auto UTC (${formatUtcHourWithPkt(h)})` : `Compare at ${formatUtcHourWithPkt(h)} (Manual)`}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',

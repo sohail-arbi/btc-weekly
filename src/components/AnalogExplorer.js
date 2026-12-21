@@ -232,6 +232,7 @@ export default function AnalogExplorer() {
 
   const datasetRef = useRef(null);
   const abortRef = useRef(null);
+  const lastUtcHourKeyRef = useRef(null);
 
   useEffect(() => {
     datasetRef.current = dataset;
@@ -372,13 +373,36 @@ export default function AnalogExplorer() {
     };
   }, [runLiveRefresh]);
 
-  // Run pure matching engine synchronously whenever sessions, config, or UTC clock updates
-  const analysis = useMemo(() => {
-    if (!dataset?.sessions?.length || utcNowMs === null) return null;
-    return runAnalogAnalysis(dataset.sessions, config, utcNowMs);
-  }, [dataset, config, utcNowMs]);
-
+  // Derive UTC hour key (YYYY-MM-DDTHH) so analysis updates immediately on UTC hour rollover without recomputing every second
   const completedUtcHours = utcNowMs !== null ? getCompletedUtcHours(utcNowMs) : null;
+  const utcHourKey = useMemo(() => {
+    if (utcNowMs === null) return null;
+    const d = new Date(utcNowMs);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(d.getUTCDate()).padStart(2, '0');
+    const h = String(d.getUTCHours()).padStart(2, '0');
+    return `${y}-${m}-${day}T${h}`;
+  }, [utcNowMs]);
+
+  // Immediately fetch fresh candles whenever the UTC hour rolls over
+  useEffect(() => {
+    if (!utcHourKey) return;
+    if (lastUtcHourKeyRef.current !== null && lastUtcHourKeyRef.current !== utcHourKey) {
+      if (datasetRef.current) void runLiveRefresh();
+    }
+    lastUtcHourKeyRef.current = utcHourKey;
+  }, [utcHourKey, runLiveRefresh]);
+
+  // Run pure matching engine whenever sessions, config, or the UTC hour changes
+  const analysis = useMemo(() => {
+    if (!dataset?.sessions?.length || !utcHourKey) return null;
+    const [datePart, hourPart] = utcHourKey.split('T');
+    const [y, m, d] = datePart.split('-').map(Number);
+    const hourNowMs = Date.UTC(y, m - 1, d, Number(hourPart), 0, 0);
+    return runAnalogAnalysis(dataset.sessions, config, hourNowMs);
+  }, [dataset, config, utcHourKey]);
+
   const latestPrice = dataset?.candles?.length ? dataset.candles[dataset.candles.length - 1].close : null;
 
   const handleToggleOutcome = (target) => {
@@ -556,7 +580,11 @@ export default function AnalogExplorer() {
                     highlightedDate={highlightedDate}
                     onSelectHour={(hr) => {
                       setHighlightedDate(null);
-                      updateConfig({ compareAtHour: hr });
+                      if (completedUtcHours !== null && hr === completedUtcHours) {
+                        updateConfig({ compareAtHour: null });
+                      } else {
+                        updateConfig({ compareAtHour: hr });
+                      }
                     }}
                     onSnapLatest={() => {
                       setHighlightedDate(null);
@@ -1005,28 +1033,36 @@ export default function AnalogExplorer() {
                     </div>
                   </div>
 
-                  {/* COMPARE AT Dropdown + Latest button */}
+                  {/* COMPARE AT Dropdown + Auto UTC toggle */}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.64rem', color: 'var(--text-muted)', letterSpacing: '0.06em' }}>
                       COMPARE AT
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <select
-                        value={analysis.compareAtHour}
-                        onChange={(e) => updateConfig({ compareAtHour: Number(e.target.value) })}
+                        value={analysis.isLiveMode ? 'auto' : String(analysis.compareAtHour)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateConfig({ compareAtHour: val === 'auto' ? null : Number(val) });
+                        }}
                         style={{
                           fontFamily: 'var(--font-mono)',
                           fontSize: '0.72rem',
                           color: '#fff',
                           background: '#0c0c10',
-                          border: '1px solid var(--border)',
+                          border: analysis.isLiveMode ? '1px solid rgba(34,197,94,0.45)' : '1px solid var(--border)',
                           borderRadius: 6,
                           padding: '5px 8px',
                           cursor: 'pointer',
                         }}
                       >
+                        <option value="auto">
+                          Auto UTC ({completedUtcHours !== null && completedUtcHours >= 2
+                            ? `${formatUtcHour(Math.min(23, completedUtcHours))} / ${utcHourToPkt(Math.min(23, completedUtcHours))} PKT`
+                            : 'Live'})
+                        </option>
                         {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => (
-                          <option key={h} value={h}>
+                          <option key={h} value={String(h)}>
                             {formatUtcHour(h)} UTC / {utcHourToPkt(h)} PKT ({h}h)
                           </option>
                         ))}
@@ -1035,9 +1071,10 @@ export default function AnalogExplorer() {
                         type="button"
                         onClick={() => updateConfig({ compareAtHour: null })}
                         className={`analog-btn-toggle ${analysis.isLiveMode ? 'active' : ''}`}
-                        style={{ padding: '5px 8px', fontSize: '0.66rem' }}
+                        title="Automatically follow the current UTC hour"
+                        style={{ padding: '5px 8px', fontSize: '0.64rem', whiteSpace: 'nowrap' }}
                       >
-                        Latest
+                        {analysis.isLiveMode ? 'Auto UTC' : 'Back to UTC'}
                       </button>
                     </div>
                   </div>
