@@ -662,7 +662,7 @@ function buildPlanSentences(
     );
     const p50 = breakout.extensionLevels.find((l) => l.percentile === 50);
     if (p50) {
-      sentences.push(`50% reached ${formatPricePlain(p50.price)} (${isHigh ? '+' : '-'}${p50.pct.toFixed(2)}% from the ${noun}).`);
+      sentences.push(`Half of break days hit ${formatPricePlain(p50.price)} (${isHigh ? '+' : '-'}${p50.pct.toFixed(2)}% past the ${noun}).`);
     }
   }
 

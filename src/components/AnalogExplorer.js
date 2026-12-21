@@ -155,11 +155,11 @@ function MetricAccordion({ title, metrics, cutoffUtc, expanded, onToggle, isDeta
             <TimingHistogram histogram={metrics.breakout.histogram} cutoffUtc={cutoffUtc} accentColor={accent} />
           </div>
 
-          {/* Extension Percentiles */}
+          {/* Extra move targets */}
           {metrics.breakout.extensionLevels.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.65rem', color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
-                BREAKOUT EXTENSION PERCENTILES
+                TARGETS IF IT BREAKS
               </div>
               {metrics.breakout.extensionLevels.map((lvl) => (
                 <div
@@ -174,7 +174,7 @@ function MetricAccordion({ title, metrics, cutoffUtc, expanded, onToggle, isDeta
                     borderRadius: 5,
                   }}
                 >
-                  <span style={{ color: 'var(--text-secondary)' }}>{lvl.percentile}% of days reached</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{lvl.percentile}% of break days hit</span>
                   <span style={{ color: '#fff', fontWeight: 700 }}>
                     {formatPricePlain(lvl.price)}{' '}
                     <span style={{ color: accent, fontSize: '0.66rem' }}>
@@ -186,25 +186,19 @@ function MetricAccordion({ title, metrics, cutoffUtc, expanded, onToggle, isDeta
             </div>
           )}
 
-          {/* Mean / Median close vs hour-N */}
+          {/* Typical close price */}
           {isDetailed && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontFamily: 'var(--font-mono)', fontSize: '0.68rem' }}>
               <div style={{ background: '#08080b', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 6, padding: '7px 8px' }}>
-                <div style={{ color: '#4ade80', fontWeight: 700, marginBottom: 3 }}>TOOK OUT CLOSE</div>
+                <div style={{ color: '#4ade80', fontWeight: 700, marginBottom: 3 }}>IF IT BREAKS</div>
                 <div style={{ color: 'var(--text-secondary)' }}>
-                  Mean: <span style={{ color: '#fff' }}>{formatPct(metrics.tookOut.meanClosePct)}</span>
-                </div>
-                <div style={{ color: 'var(--text-secondary)' }}>
-                  Med: <span style={{ color: '#fff' }}>{formatPct(metrics.tookOut.medianClosePct)}</span>
+                  Usual close: <span style={{ color: '#fff' }}>{formatPct(metrics.tookOut.medianClosePct)}</span>
                 </div>
               </div>
               <div style={{ background: '#08080b', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 6, padding: '7px 8px' }}>
-                <div style={{ color: '#f87171', fontWeight: 700, marginBottom: 3 }}>KEPT CLOSE</div>
+                <div style={{ color: '#f87171', fontWeight: 700, marginBottom: 3 }}>IF IT HOLDS</div>
                 <div style={{ color: 'var(--text-secondary)' }}>
-                  Mean: <span style={{ color: '#fff' }}>{formatPct(metrics.kept.meanClosePct)}</span>
-                </div>
-                <div style={{ color: 'var(--text-secondary)' }}>
-                  Med: <span style={{ color: '#fff' }}>{formatPct(metrics.kept.medianClosePct)}</span>
+                  Usual close: <span style={{ color: '#fff' }}>{formatPct(metrics.kept.medianClosePct)}</span>
                 </div>
               </div>
             </div>
@@ -657,18 +651,18 @@ export default function AnalogExplorer() {
                           }}
                         >
                           <span style={{ color: 'var(--text-muted)', letterSpacing: '0.06em' }}>
-                            PATH REACH MAP · {groupLabel.toUpperCase()} ({activeRange.count}d)
+                            POSSIBLE RANGE TODAY · {groupLabel.toUpperCase()} ({activeRange.count}d)
                           </span>
                           <span style={{ color: '#38bdf8' }}>
-                            Typical rest-of-day range: {activeRange.medRangePct.toFixed(2)}%
+                            Normal swing left: {activeRange.medRangePct.toFixed(1)}%
                           </span>
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8 }}>
                           {[
-                            { label: 'MEDIAN MAX UP', price: activeRange.medMaxUpPrice, pct: `+${activeRange.medMaxUpPct.toFixed(2)}%`, color: '#4ade80' },
-                            { label: '75TH MAX UP', price: activeRange.p75MaxUpPrice, pct: `+${activeRange.p75MaxUpPct.toFixed(2)}%`, color: '#22c55e' },
-                            { label: 'MEDIAN MAX DOWN', price: activeRange.medMaxDownPrice, pct: `-${activeRange.medMaxDownPct.toFixed(2)}%`, color: '#f87171' },
-                            { label: '75TH MAX DOWN', price: activeRange.p75MaxDownPrice, pct: `-${activeRange.p75MaxDownPct.toFixed(2)}%`, color: '#ef4444' },
+                            { label: 'COMMON UP MOVE', price: activeRange.medMaxUpPrice, pct: `+${activeRange.medMaxUpPct.toFixed(2)}%`, color: '#4ade80' },
+                            { label: 'BIGGER UP MOVE', price: activeRange.p75MaxUpPrice, pct: `+${activeRange.p75MaxUpPct.toFixed(2)}%`, color: '#22c55e' },
+                            { label: 'COMMON DOWN MOVE', price: activeRange.medMaxDownPrice, pct: `-${activeRange.medMaxDownPct.toFixed(2)}%`, color: '#f87171' },
+                            { label: 'BIGGER DOWN MOVE', price: activeRange.p75MaxDownPrice, pct: `-${activeRange.p75MaxDownPct.toFixed(2)}%`, color: '#ef4444' },
                           ].map((r) => (
                             <div
                               key={r.label}
@@ -824,10 +818,10 @@ export default function AnalogExplorer() {
                     >
                       <div>
                         <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', fontWeight: 700, color: '#fff' }}>
-                          Out-of-Sample Calibration Check (Past 60 Days)
+                          Did This Work Over the Past 60 Days?
                         </div>
                         <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.64rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                          Tests current hour ({formatUtcHour(analysis.compareAtHour)} / {utcHourToPkt(analysis.compareAtHour)} PKT) &amp; filters using strictly earlier days only.
+                          Checks the last 60 days at {formatUtcHour(analysis.compareAtHour)} / {utcHourToPkt(analysis.compareAtHour)} PKT using only earlier history.
                         </div>
                       </div>
                       <button
@@ -856,7 +850,7 @@ export default function AnalogExplorer() {
                           cursor: 'pointer',
                         }}
                       >
-                        {calibrating ? 'Testing 60 days...' : calibration ? 'Re-run 60-Day Check' : 'Run 60-Day Check'}
+                        {calibrating ? 'Checking...' : calibration ? 'Re-check 60 Days' : 'Check Past 60 Days'}
                       </button>
                     </div>
 
@@ -865,27 +859,27 @@ export default function AnalogExplorer() {
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: 8 }}>
                           {[
                             {
-                              label: 'CALL ACCURACY',
+                              label: 'GOT IT RIGHT',
                               value: `${calibration.hitRatePct.toFixed(0)}%`,
-                              sub: `${calibration.hitCount}/${calibration.testedDays} right`,
+                              sub: `${calibration.hitCount} of ${calibration.testedDays} days`,
                               color: calibration.hitRatePct >= 55 ? '#4ade80' : '#fbbf24',
                             },
                             {
-                              label: 'PRED vs ACTUAL KEPT',
+                              label: 'SAID vs HAPPENED',
                               value: `${calibration.avgPredKeptPct.toFixed(0)}% / ${calibration.actualKeptPct.toFixed(0)}%`,
-                              sub: `${calibration.actualKeptCount} kept · ${calibration.actualTookOutCount} broke`,
+                              sub: `${calibration.actualKeptCount} held · ${calibration.actualTookOutCount} broke`,
                               color: '#fff',
                             },
                             {
-                              label: 'KEY LEVEL HELD',
+                              label: 'KEY LINE HELD',
                               value: calibration.keyHoldRatePct !== null ? `${calibration.keyHoldRatePct.toFixed(0)}%` : '--',
-                              sub: `${calibration.keyHoldCount}/${calibration.keyHoldTotal} kept days`,
+                              sub: `${calibration.keyHoldCount}/${calibration.keyHoldTotal} hold days`,
                               color: '#f59e0b',
                             },
                             {
-                              label: 'CALIBRATION',
-                              value: calibration.calibrationLabel,
-                              sub: `Brier ${calibration.brierScore.toFixed(3)}`,
+                              label: 'RELIABILITY',
+                              value: calibration.brierScore <= 0.2 ? 'Good' : calibration.brierScore <= 0.24 ? 'Fair' : 'Weak',
+                              sub: 'Based on past 60 days',
                               color: calibration.brierScore <= 0.2 ? '#4ade80' : calibration.brierScore <= 0.24 ? '#fbbf24' : '#f87171',
                             },
                           ].map((s) => (
@@ -1330,7 +1324,7 @@ export default function AnalogExplorer() {
 
                         {/* Key Level Percentile */}
                         <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-secondary)' }}>
-                          <span>Key Level Percentile</span>
+                          <span>Key Line Strength (%)</span>
                           <input
                             type="number"
                             min={50}
@@ -1393,9 +1387,15 @@ export default function AnalogExplorer() {
                     )}
                   </div>
 
-                  {/* Sample Quality Badge */}
+                  {/* Plain-English History Strength Badge */}
                   {(() => {
                     const q = primary.sampleQuality;
+                    const label =
+                      q.tier === 'strong'
+                        ? 'GOOD HISTORY'
+                        : q.tier === 'decent'
+                        ? 'OKAY HISTORY'
+                        : 'TOO FEW DAYS';
                     const c =
                       q.tier === 'strong'
                         ? { color: '#4ade80', bg: 'rgba(34,197,94,0.09)', border: 'rgba(34,197,94,0.35)' }
@@ -1417,8 +1417,10 @@ export default function AnalogExplorer() {
                           fontSize: '0.65rem',
                         }}
                       >
-                        <span style={{ color: c.color, fontWeight: 800, whiteSpace: 'nowrap' }}>{q.label}</span>
-                        <span style={{ color: 'var(--text-secondary)', textAlign: 'right' }}>{q.detail}</span>
+                        <span style={{ color: c.color, fontWeight: 800, whiteSpace: 'nowrap' }}>{label}</span>
+                        <span style={{ color: 'var(--text-secondary)', textAlign: 'right' }}>
+                          {primary.totalMatches} similar days (±{primary.toleranceUsedPct.toFixed(2)}%)
+                        </span>
                       </div>
                     );
                   })()}

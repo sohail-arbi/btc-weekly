@@ -92,8 +92,9 @@ export default function AnalogChart({
   const chartRef = useRef(null);
   const overlayRef = useRef({});
 
-  // Default to ultra-clean Percentile Fan Bands ('bands' | 'top10' | 'all')
+  // Default to ultra-clean shaded path view ('bands' | 'top10' | 'all')
   const [pathViewMode, setPathViewMode] = useState('bands');
+  const [fitVersion, setFitVersion] = useState(0);
   const [overlay, setOverlay] = useState({
     markers: [],
     labels: [],
@@ -231,7 +232,7 @@ export default function AnalogChart({
     if ((outcomeFilter === 'all' || outcomeFilter === 'tookOut') && primary.tookOutBands) {
       groups.push({
         key: 'tookOut',
-        label: 'Took out med',
+        label: 'If it breaks',
         bands: primary.tookOutBands,
         stroke: '#4ade80',
         fillOuter: 'rgba(34, 197, 94, 0.08)',
@@ -241,7 +242,7 @@ export default function AnalogChart({
     if ((outcomeFilter === 'all' || outcomeFilter === 'kept') && primary.keptBands) {
       groups.push({
         key: 'kept',
-        label: 'Kept med',
+        label: 'If it holds',
         bands: primary.keptBands,
         stroke: '#f87171',
         fillOuter: 'rgba(239, 68, 68, 0.08)',
@@ -370,7 +371,8 @@ export default function AnalogChart({
       },
       rightPriceScale: {
         borderColor: '#1e1e24',
-        scaleMargins: { top: 0.14, bottom: 0.12 },
+        autoScale: true,
+        scaleMargins: { top: 0.08, bottom: 0.08 },
       },
       timeScale: {
         borderColor: '#1e1e24',
@@ -383,10 +385,33 @@ export default function AnalogChart({
       localization: {
         timeFormatter: (time) => formatUtcPktCrosshair(Number(time)),
       },
-      handleScroll: { vertTouchDrag: false },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: true,
+      },
+      handleScale: {
+        axisPressedMouseMove: { time: true, price: true },
+        mouseWheel: true,
+        pinch: true,
+      },
     });
 
     chartRef.current = chart;
+
+    const { primary, targetSnapshot } = analysis;
+    const isHigh = primary.mode === 'similarHighs';
+    const extremePrice = isHigh ? targetSnapshot.highSoFar : targetSnapshot.lowSoFar;
+
+    // Collect every key target price so vertical auto-scale ALWAYS includes 25%/50%/75% targets & KEY level
+    const targetPrices = [extremePrice];
+    if (primary.keyLevel?.price) targetPrices.push(primary.keyLevel.price);
+    for (const lvl of primary.breakout.extensionLevels) {
+      if (Number.isFinite(lvl.price)) targetPrices.push(lvl.price);
+    }
+    const minTargetPrice = Math.min(...targetPrices);
+    const maxTargetPrice = Math.max(...targetPrices);
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#22c55e',
@@ -397,6 +422,17 @@ export default function AnalogChart({
       priceLineVisible: true,
       priceLineColor: '#38bdf8',
       lastValueVisible: true,
+      autoscaleInfoProvider: (original) => {
+        const res = original();
+        if (!res || !res.priceRange) return res;
+        return {
+          priceRange: {
+            minValue: Math.min(res.priceRange.minValue, minTargetPrice),
+            maxValue: Math.max(res.priceRange.maxValue, maxTargetPrice),
+          },
+          margins: res.margins,
+        };
+      },
     });
     candleSeries.setData(candleData);
 
@@ -417,9 +453,6 @@ export default function AnalogChart({
     }
 
     // Horizontal Key Lines
-    const { primary, targetSnapshot } = analysis;
-    const isHigh = primary.mode === 'similarHighs';
-    const extremePrice = isHigh ? targetSnapshot.highSoFar : targetSnapshot.lowSoFar;
 
     candleSeries.createPriceLine({
       price: extremePrice,
@@ -441,17 +474,17 @@ export default function AnalogChart({
       });
     }
 
-    // Show 50% (bold dashed) and 25%/75% (subtle dashed) extension levels
+    // Show 25% / 50% / 75% target lines (always visible inside vertical scale!)
     primary.breakout.extensionLevels.forEach((lvl) => {
       candleSeries.createPriceLine({
         price: lvl.price,
         color: isHigh
-          ? lvl.percentile === 50 ? '#22c55e' : 'rgba(34,197,94,0.55)'
-          : lvl.percentile === 50 ? '#ef4444' : 'rgba(239,68,68,0.55)',
+          ? lvl.percentile === 50 ? '#22c55e' : 'rgba(34,197,94,0.6)'
+          : lvl.percentile === 50 ? '#ef4444' : 'rgba(239,68,68,0.6)',
         lineWidth: lvl.percentile === 50 ? 2 : 1,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
-        title: `${lvl.percentile}% reached`,
+        title: `${lvl.percentile}% hit`,
       });
     });
 
@@ -584,7 +617,7 @@ export default function AnalogChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeFilter, pathViewMode, recomputeOverlay]);
+  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeFilter, pathViewMode, fitVersion, recomputeOverlay]);
 
   const hours = Array.from({ length: 23 }, (_, i) => i + 1);
   const activeHour = analysis?.compareAtHour ?? 8;
@@ -632,13 +665,13 @@ export default function AnalogChart({
           )}
         </div>
 
-        {/* Clean view switcher */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {/* Clean view switcher + Fit All Targets button */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <div style={{ display: 'inline-flex', background: '#0d0d12', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
             {[
-              { id: 'bands', label: 'Fan Bands' },
+              { id: 'bands', label: 'Simple' },
               { id: 'top10', label: 'Top 10' },
-              { id: 'all', label: 'All Paths' },
+              { id: 'all', label: 'All' },
             ].map((m) => {
               const active = pathViewMode === m.id;
               return (
@@ -662,6 +695,24 @@ export default function AnalogChart({
               );
             })}
           </div>
+          <button
+            type="button"
+            onClick={() => setFitVersion((v) => v + 1)}
+            title="Fit candles and all 25% / 50% / 75% targets into view"
+            style={{
+              padding: '3px 8px',
+              fontFamily: 'var(--font-mono)',
+              fontSize: '0.62rem',
+              fontWeight: 600,
+              color: '#e5e7eb',
+              background: '#12121a',
+              border: '1px solid var(--border-bright)',
+              borderRadius: 5,
+              cursor: 'pointer',
+            }}
+          >
+            Fit Targets
+          </button>
           <span style={{ color: '#38bdf8', whiteSpace: 'nowrap' }}>
             {analysis?.targetSession?.date} · {markerSub}
           </span>
@@ -774,7 +825,7 @@ export default function AnalogChart({
           </div>
         ))}
 
-        {/* Band explanation hint in bottom-left */}
+        {/* Simple plain-English hint in bottom-left */}
         {pathViewMode === 'bands' && (
           <div
             style={{
@@ -792,7 +843,7 @@ export default function AnalogChart({
               padding: '2px 7px',
             }}
           >
-            Solid line = median · Dark band = 25–75% · Faint band = 10–90%
+            Bold line = typical path · Shaded area = normal range · Drag price axis to scroll
           </div>
         )}
 
