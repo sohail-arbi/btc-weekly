@@ -225,6 +225,7 @@ export default function AnalogExplorer() {
 
   const [outcomeSideOverride, setOutcomeSideOverride] = useState(null); // null | 'high' | 'low'
   const [outcomeFilter, setOutcomeFilter] = useState('all'); // 'all' | 'tookOut' | 'kept'
+  const [targetSideOverride, setTargetSideOverride] = useState(null); // null | 'high' | 'low'
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [expandedHigh, setExpandedHigh] = useState(true);
   const [expandedLow, setExpandedLow] = useState(false);
@@ -579,6 +580,7 @@ export default function AnalogExplorer() {
                     analysis={analysis}
                     outcomeSide={outcomeSideOverride}
                     outcomeFilter={outcomeFilter}
+                    targetSide={targetSideOverride}
                     isLiveMode={analysis.isLiveMode}
                     completedUtcHours={completedUtcHours}
                     highlightedDate={highlightedDate}
@@ -1136,15 +1138,31 @@ export default function AnalogExplorer() {
                         : outcomeFilter === 'kept'
                           ? sideData?.kept
                           : null;
-                    const condTargetIsHigh =
+                    const defaultTargetIsHigh =
                       (activeSide === 'low' && outcomeFilter === 'kept') ||
                       (activeSide === 'high' && outcomeFilter === 'tookOut');
+                    const condTargetIsHigh =
+                      targetSideOverride === 'high'
+                        ? true
+                        : targetSideOverride === 'low'
+                          ? false
+                          : defaultTargetIsHigh;
                     const condTargets = activeCond
                       ? condTargetIsHigh
                         ? activeCond.highTargets
                         : activeCond.lowTargets
                       : [];
-                    const condTargetLabel = condTargetIsHigh ? 'HIGH TARGETS' : 'LOW TARGETS';
+                    const isPullbackLadder =
+                      activeCond &&
+                      ((outcomeFilter === 'tookOut' && activeSide === 'high' && !condTargetIsHigh) ||
+                        (outcomeFilter === 'tookOut' && activeSide === 'low' && condTargetIsHigh));
+                    const condTargetLabel = isPullbackLadder
+                      ? condTargetIsHigh
+                        ? 'PULLBACK HIGH (MUST HOLD BELOW)'
+                        : 'DIP LOW TARGETS (MUST HOLD ABOVE)'
+                      : condTargetIsHigh
+                        ? 'HIGH TARGETS'
+                        : 'LOW TARGETS';
                     const condPctOfAll =
                       activeCond && primary.totalEligible > 0
                         ? (activeCond.count / primary.totalEligible) * 100
@@ -1317,8 +1335,37 @@ export default function AnalogExplorer() {
 
                             {condTargets.length > 0 && (
                               <div style={{ marginTop: 2 }}>
-                                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.56rem', color: 'var(--text-muted)', marginBottom: 4, letterSpacing: '0.05em' }}>
-                                  {condTargetLabel} ({activeCond.count} DAYS)
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6, flexWrap: 'wrap' }}>
+                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.56rem', color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
+                                    {condTargetLabel} ({activeCond.count} DAYS)
+                                  </span>
+                                  <div style={{ display: 'inline-flex', background: '#0c0c10', border: '1px solid var(--border)', borderRadius: 4, overflow: 'hidden' }}>
+                                    {[
+                                      { id: 'high', label: 'Highs' },
+                                      { id: 'low', label: 'Lows' },
+                                    ].map((opt) => {
+                                      const sel = condTargetIsHigh ? opt.id === 'high' : opt.id === 'low';
+                                      return (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() => setTargetSideOverride(opt.id)}
+                                          style={{
+                                            padding: '1px 6px',
+                                            fontFamily: 'var(--font-mono)',
+                                            fontSize: '0.54rem',
+                                            fontWeight: sel ? 700 : 500,
+                                            border: 'none',
+                                            cursor: 'pointer',
+                                            background: sel ? '#38bdf8' : 'transparent',
+                                            color: sel ? '#000' : 'var(--text-muted)',
+                                          }}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 5 }}>
                                   {condTargets.map((t) => (
@@ -1333,7 +1380,9 @@ export default function AnalogExplorer() {
                                       }}
                                     >
                                       <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.55rem', color: 'var(--text-muted)' }}>
-                                        {t.hitPct}% {t.hitPct === 80 ? 'easy' : t.hitPct === 50 ? 'realistic' : 'stretch'}
+                                        {isPullbackLadder
+                                          ? t.hitPct === 80 ? '80% normal' : t.hitPct === 50 ? '50% key line' : '20% rare (1/5)'
+                                          : `${t.hitPct}% ${t.hitPct === 80 ? 'easy' : t.hitPct === 50 ? 'realistic' : 'stretch'}`}
                                       </div>
                                       <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', fontWeight: 700, color: condTargetIsHigh ? '#4ade80' : '#f87171' }}>
                                         {formatPrice(t.price)}

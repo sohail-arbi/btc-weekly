@@ -82,6 +82,7 @@ export default function AnalogChart({
   analysis,
   outcomeSide = null,
   outcomeFilter,
+  targetSide = null,
   isLiveMode,
   completedUtcHours,
   highlightedDate = null,
@@ -427,23 +428,13 @@ export default function AnalogChart({
     let ladderLabelPrefix = '';
     let ladderIsBull = true;
     if (activeCondGroup && activeCondGroup.count > 0) {
-      if (activeSide === 'low' && outcomeFilter === 'kept') {
-        ladderTargets = activeCondGroup.highTargets || [];
-        ladderLabelPrefix = 'High Target';
-        ladderIsBull = true;
-      } else if (activeSide === 'low' && outcomeFilter === 'tookOut') {
-        ladderTargets = activeCondGroup.lowTargets || [];
-        ladderLabelPrefix = 'Low Target';
-        ladderIsBull = false;
-      } else if (activeSide === 'high' && outcomeFilter === 'tookOut') {
-        ladderTargets = activeCondGroup.highTargets || [];
-        ladderLabelPrefix = 'High Target';
-        ladderIsBull = true;
-      } else if (activeSide === 'high' && outcomeFilter === 'kept') {
-        ladderTargets = activeCondGroup.lowTargets || [];
-        ladderLabelPrefix = 'Low Target';
-        ladderIsBull = false;
-      }
+      const defaultUseHigh =
+        (activeSide === 'low' && outcomeFilter === 'kept') ||
+        (activeSide === 'high' && outcomeFilter === 'tookOut');
+      const useHigh = targetSide === 'high' ? true : targetSide === 'low' ? false : defaultUseHigh;
+      ladderTargets = useHigh ? activeCondGroup.highTargets || [] : activeCondGroup.lowTargets || [];
+      ladderLabelPrefix = useHigh ? 'High Target' : 'Low Target';
+      ladderIsBull = useHigh;
     }
 
     const extremePrice = isHigh ? targetSnapshot.highSoFar : targetSnapshot.lowSoFar;
@@ -682,7 +673,7 @@ export default function AnalogChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeSide, outcomeFilter, pathViewMode, fitVersion, recomputeOverlay]);
+  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeSide, outcomeFilter, targetSide, pathViewMode, fitVersion, recomputeOverlay]);
 
   const hours = Array.from({ length: 23 }, (_, i) => i + 1);
   const activeHour = analysis?.compareAtHour ?? 8;
