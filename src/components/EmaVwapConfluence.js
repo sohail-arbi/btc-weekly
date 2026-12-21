@@ -439,8 +439,8 @@ export default function EmaVwapConfluence() {
     <div
       className="confluence-wrap"
       style={{
-        background: '#050505',
-        border: '1px solid #1a1a1a',
+        background: 'var(--bg-secondary)',
+        border: '1px solid var(--border)',
         borderRadius: 10,
         padding: '16px',
         marginBottom: 24,
@@ -576,8 +576,8 @@ export default function EmaVwapConfluence() {
               <div
                 key={m.symbol}
                 style={{
-                  background: '#0a0a0e',
-                  border: `1px solid ${mBest ? 'rgba(56, 189, 248, 0.4)' : '#1e1e26'}`,
+                  background: 'var(--bg-card)',
+                  border: `1px solid ${mBest ? 'rgba(56, 189, 248, 0.4)' : 'var(--border)'}`,
                   borderRadius: 8,
                   padding: '10px 12px',
                   fontFamily: 'var(--font-mono)',
@@ -1733,8 +1733,8 @@ export default function EmaVwapConfluence() {
                       <div
                         key={anchorKey}
                         style={{
-                          background: isMatched ? 'rgba(56, 189, 248, 0.12)' : '#0a0a0e',
-                          border: `1px solid ${isMatched ? 'rgba(56, 189, 248, 0.4)' : '#1c1c24'}`,
+                          background: isMatched ? 'rgba(56, 189, 248, 0.12)' : 'var(--bg-card)',
+                          border: `1px solid ${isMatched ? 'rgba(56, 189, 248, 0.4)' : 'var(--border)'}`,
                           borderRadius: 5,
                           padding: '5px 4px',
                           textAlign: 'center',

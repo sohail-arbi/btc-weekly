@@ -9,7 +9,7 @@ export const metadata = {
 
 export default function EmaVwapPage() {
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: '#000000' }}>
+    <div className="app-shell">
       <header className="header">
         <div className="container">
           <div className="header-inner">
@@ -31,6 +31,17 @@ export default function EmaVwapPage() {
 
             <div className="header-right" />
           </div>
+
+          <nav className="mobile-tool-nav" aria-label="Tools">
+            <Link href="/" className="mobile-tool-link">
+              <IconClock size={13} color="var(--text-muted)" />
+              <span>Analog Explorer</span>
+            </Link>
+            <Link href="/ema-vwap" className="mobile-tool-link active">
+              <IconLayers size={13} color="var(--accent)" />
+              <span>EMA × VWAP</span>
+            </Link>
+          </nav>
         </div>
       </header>
 

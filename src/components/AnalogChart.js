@@ -96,8 +96,6 @@ export default function AnalogChart({
 
   // Default to ultra-clean shaded path view ('bands' | 'top10' | 'all')
   const [pathViewMode, setPathViewMode] = useState('bands');
-  // Default to plotting ONLY the highest-probability path ('likely' | 'both')
-  const [bandScope, setBandScope] = useState('likely');
   const [fitVersion, setFitVersion] = useState(0);
   const [overlay, setOverlay] = useState({
     markers: [],
@@ -141,17 +139,10 @@ export default function AnalogChart({
     const closeS = openS + 24 * 3600;
 
     const activeSide = outcomeSide || (primary.mode === 'similarHighs' ? 'high' : 'low');
-    const sideBreakdown = primary.crossOutcomes?.[activeSide];
-    const tPct = sideBreakdown?.tookOut?.pctOfMatches ?? primary.tookOut.pctOfMatches;
-    const kPct = sideBreakdown?.kept?.pctOfMatches ?? primary.kept.pctOfMatches;
-    const dominantOutcome = tPct >= kPct ? 'tookOut' : 'kept';
-    const effectiveOutcome =
-      outcomeFilter !== 'all' ? outcomeFilter : bandScope === 'likely' ? dominantOutcome : 'all';
-
     const isMatchSide = (m) => {
-      if (effectiveOutcome === 'all') return true;
+      if (outcomeFilter === 'all') return true;
       const broke = activeSide === 'high' ? m.didTakeOutHigh : m.didTakeOutLow;
-      return effectiveOutcome === 'tookOut' ? broke : !broke;
+      return outcomeFilter === 'tookOut' ? broke : !broke;
     };
     const filtered = primary.matches.filter(isMatchSide);
 
@@ -190,7 +181,7 @@ export default function AnalogChart({
       markerLabel: mLabel,
       markerSub: mSub,
     };
-  }, [analysis, sessions, outcomeSide, outcomeFilter, bandScope, pathViewMode]);
+  }, [analysis, sessions, outcomeSide, outcomeFilter, pathViewMode]);
 
   const recomputeOverlay = useCallback(() => {
     const chart = chartRef.current;
@@ -247,34 +238,26 @@ export default function AnalogChart({
     const sideBreakdown = primary.crossOutcomes?.[activeSide];
     const tookOutBands = sideBreakdown?.tookOut?.bands || primary.tookOutBands;
     const keptBands = sideBreakdown?.kept?.bands || primary.keptBands;
-    const tPct = sideBreakdown?.tookOut?.pctOfMatches ?? primary.tookOut.pctOfMatches;
-    const kPct = sideBreakdown?.kept?.pctOfMatches ?? primary.kept.pctOfMatches;
-    const dominantOutcome = tPct >= kPct ? 'tookOut' : 'kept';
-    const effectiveOutcome =
-      outcomeFilter !== 'all' ? outcomeFilter : bandScope === 'likely' ? dominantOutcome : 'all';
-
-    const isTookOutBull = activeSide === 'high'; // Broke high = bullish, Broke low = bearish
-    const isKeptBull = activeSide === 'low';     // Kept low = bullish, Kept high = bearish
 
     const groups = [];
-    if ((effectiveOutcome === 'all' || effectiveOutcome === 'tookOut') && tookOutBands) {
+    if ((outcomeFilter === 'all' || outcomeFilter === 'tookOut') && tookOutBands) {
       groups.push({
         key: 'tookOut',
         label: activeSide === 'high' ? 'Broke high' : 'Broke low',
         bands: tookOutBands,
-        stroke: isTookOutBull ? '#4ade80' : '#f87171',
-        fillOuter: isTookOutBull ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)',
-        fillInner: isTookOutBull ? 'rgba(34, 197, 94, 0.22)' : 'rgba(239, 68, 68, 0.22)',
+        stroke: '#4ade80',
+        fillOuter: 'rgba(34, 197, 94, 0.08)',
+        fillInner: 'rgba(34, 197, 94, 0.22)',
       });
     }
-    if ((effectiveOutcome === 'all' || effectiveOutcome === 'kept') && keptBands) {
+    if ((outcomeFilter === 'all' || outcomeFilter === 'kept') && keptBands) {
       groups.push({
         key: 'kept',
         label: activeSide === 'high' ? 'Kept high' : 'Kept low',
         bands: keptBands,
-        stroke: isKeptBull ? '#4ade80' : '#f87171',
-        fillOuter: isKeptBull ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)',
-        fillInner: isKeptBull ? 'rgba(34, 197, 94, 0.22)' : 'rgba(239, 68, 68, 0.22)',
+        stroke: '#f87171',
+        fillOuter: 'rgba(239, 68, 68, 0.08)',
+        fillInner: 'rgba(239, 68, 68, 0.22)',
       });
     }
 
@@ -373,7 +356,7 @@ export default function AnalogChart({
     }
 
     setOverlay({ markers, labels, bandShapes, highlightLine, width, height });
-  }, [analysis, openSec, anchorSec, closeSec, markerLabel, markerSub, outcomeSide, outcomeFilter, bandScope, pathViewMode, highlightedDate]);
+  }, [analysis, openSec, anchorSec, closeSec, markerLabel, markerSub, outcomeSide, outcomeFilter, pathViewMode, highlightedDate]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -383,14 +366,14 @@ export default function AnalogChart({
       width: el.clientWidth,
       height: el.clientHeight || 480,
       layout: {
-        background: { type: ColorType.Solid, color: '#050505' },
-        textColor: '#9ca3af',
+        background: { type: ColorType.Solid, color: '#0d1424' },
+        textColor: '#94a3b8',
         fontFamily: 'JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace',
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: '#101015' },
-        horzLines: { color: '#101015' },
+        vertLines: { color: '#172235' },
+        horzLines: { color: '#172235' },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
@@ -398,12 +381,12 @@ export default function AnalogChart({
         horzLine: { color: 'rgba(56,189,248,0.45)', width: 1, style: LineStyle.Dashed },
       },
       rightPriceScale: {
-        borderColor: '#1e1e24',
+        borderColor: '#243247',
         autoScale: true,
         scaleMargins: { top: 0.08, bottom: 0.08 },
       },
       timeScale: {
-        borderColor: '#1e1e24',
+        borderColor: '#243247',
         timeVisible: true,
         secondsVisible: false,
         rightOffset: 6,
@@ -568,11 +551,10 @@ export default function AnalogChart({
       const lineW = pathViewMode === 'top10' ? 1.5 : 1;
 
       for (const match of visibleMatches) {
-        const brokeOnActive = activeSide === 'high' ? match.didTakeOutHigh : match.didTakeOutLow;
-        const isBullLine = activeSide === 'high' ? brokeOnActive : !brokeOnActive;
-        const color = isBullLine
-          ? `rgba(34, 197, 94, ${alpha})`
-          : `rgba(239, 68, 68, ${alpha})`;
+        const isKept = match.outcome === 'kept';
+        const color = isKept
+          ? `rgba(239, 68, 68, ${alpha})`
+          : `rgba(34, 197, 94, ${alpha})`;
 
         const ls = chart.addSeries(LineSeries, {
           color,
@@ -691,7 +673,7 @@ export default function AnalogChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeSide, outcomeFilter, bandScope, targetSide, pathViewMode, fitVersion, recomputeOverlay]);
+  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeSide, outcomeFilter, targetSide, pathViewMode, fitVersion, recomputeOverlay]);
 
   const hours = Array.from({ length: 23 }, (_, i) => i + 1);
   const activeHour = analysis?.compareAtHour ?? 8;
@@ -699,65 +681,40 @@ export default function AnalogChart({
   return (
     <div
       style={{
-        background: '#050505',
+        background: 'var(--bg-chart)',
         border: '1px solid var(--border)',
-        borderRadius: 10,
+        borderRadius: 12,
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
+        boxShadow: 'var(--card-shadow)',
       }}
     >
       {/* Top Bar: Legend + Clean Path Mode Switcher */}
       <div
         style={{
-          padding: '8px 14px',
-          borderBottom: '1px solid #141418',
+          padding: '9px 12px',
+          background: 'var(--bg-secondary)',
+          borderBottom: '1px solid var(--border)',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 10,
+          gap: 8,
           fontFamily: 'var(--font-mono)',
-          fontSize: '0.68rem',
+          fontSize: '0.67rem',
           color: 'var(--text-secondary)',
         }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-          {(() => {
-            const p = analysis?.primary;
-            const side = outcomeSide || (p?.mode === 'similarHighs' ? 'high' : 'low');
-            const bd = p?.crossOutcomes?.[side];
-            const tCount = bd?.tookOut?.count ?? p?.tookOut?.count ?? 0;
-            const kCount = bd?.kept?.count ?? p?.kept?.count ?? 0;
-            const tPct = bd?.tookOut?.pctOfMatches ?? p?.tookOut?.pctOfMatches ?? 0;
-            const kPct = bd?.kept?.pctOfMatches ?? p?.kept?.pctOfMatches ?? 0;
-            const dom = tPct >= kPct ? 'tookOut' : 'kept';
-            const eff = outcomeFilter !== 'all' ? outcomeFilter : bandScope === 'likely' ? dom : 'all';
-            const tookIsBull = side === 'high';
-            const keptIsBull = side === 'low';
-            const showTook = eff === 'all' || eff === 'tookOut';
-            const showKept = eff === 'all' || eff === 'kept';
-            const tookLabel = bd?.tookOutLabel || (side === 'high' ? 'Took out high' : 'Took out low');
-            const keptLabel = bd?.keptLabel || (side === 'high' ? 'Kept high' : 'Kept low');
-            return (
-              <>
-                {showTook && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: tookIsBull ? '#4ade80' : '#f87171', fontWeight: eff !== 'all' ? 700 : 500 }}>
-                    <span style={{ width: 10, height: 3, background: tookIsBull ? '#22c55e' : '#ef4444', borderRadius: 1, display: 'inline-block' }} />
-                    {eff === 'tookOut' && outcomeFilter === 'all' ? (tookIsBull ? 'Most likely bullish: ' : 'Most likely bearish: ') : ''}
-                    {tookLabel} ({tCount} · {tPct.toFixed(0)}%)
-                  </span>
-                )}
-                {showKept && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: keptIsBull ? '#4ade80' : '#f87171', fontWeight: eff !== 'all' ? 700 : 500 }}>
-                    <span style={{ width: 10, height: 3, background: keptIsBull ? '#22c55e' : '#ef4444', borderRadius: 1, display: 'inline-block' }} />
-                    {eff === 'kept' && outcomeFilter === 'all' ? (keptIsBull ? 'Most likely bullish: ' : 'Most likely bearish: ') : ''}
-                    {keptLabel} ({kCount} · {kPct.toFixed(0)}%)
-                  </span>
-                )}
-              </>
-            );
-          })()}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 10, height: 3, background: '#22c55e', borderRadius: 1, display: 'inline-block' }} />
+            {(analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.tookOutLabel) || 'Took out'} ({analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.tookOut?.count ?? analysis?.primary?.tookOut?.count ?? 0})
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 10, height: 3, background: '#ef4444', borderRadius: 1, display: 'inline-block' }} />
+            {(analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.keptLabel) || 'Kept'} ({analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.kept?.count ?? analysis?.primary?.kept?.count ?? 0})
+          </span>
           {analysis?.primary?.keyLevel && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#f59e0b' }}>
               <span style={{ width: 10, height: 2, background: '#f59e0b', display: 'inline-block' }} />
@@ -766,39 +723,9 @@ export default function AnalogChart({
           )}
         </div>
 
-        {/* Clean view switcher + Likely/Both + Fit All Targets button */}
+        {/* Clean view switcher + Fit All Targets button */}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          {outcomeFilter === 'all' && (
-            <div style={{ display: 'inline-flex', background: '#0d0d12', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
-              {[
-                { id: 'likely', label: 'Likely' },
-                { id: 'both', label: 'Both' },
-              ].map((s) => {
-                const active = bandScope === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setBandScope(s.id)}
-                    title={s.id === 'likely' ? 'Plot only the highest-probability path' : 'Show both bullish and bearish bands'}
-                    style={{
-                      padding: '3px 8px',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.62rem',
-                      fontWeight: active ? 700 : 500,
-                      border: 'none',
-                      cursor: 'pointer',
-                      background: active ? '#f59e0b' : 'transparent',
-                      color: active ? '#000' : 'var(--text-muted)',
-                    }}
-                  >
-                    {s.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          <div style={{ display: 'inline-flex', background: '#0d0d12', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
+          <div style={{ display: 'inline-flex', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}>
             {[
               { id: 'bands', label: 'Simple' },
               { id: 'top10', label: 'Top 10' },
@@ -811,14 +738,15 @@ export default function AnalogChart({
                   type="button"
                   onClick={() => setPathViewMode(m.id)}
                   style={{
-                    padding: '3px 8px',
+                    padding: '5px 9px',
                     fontFamily: 'var(--font-mono)',
-                    fontSize: '0.62rem',
+                    fontSize: '0.64rem',
                     fontWeight: active ? 700 : 500,
                     border: 'none',
                     cursor: 'pointer',
                     background: active ? '#38bdf8' : 'transparent',
-                    color: active ? '#000' : 'var(--text-muted)',
+                    color: active ? '#0b1120' : 'var(--text-muted)',
+                    touchAction: 'manipulation',
                   }}
                 >
                   {m.label}
@@ -831,15 +759,16 @@ export default function AnalogChart({
             onClick={() => setFitVersion((v) => v + 1)}
             title="Fit candles and all 25% / 50% / 75% targets into view"
             style={{
-              padding: '3px 8px',
+              padding: '5px 9px',
               fontFamily: 'var(--font-mono)',
-              fontSize: '0.62rem',
+              fontSize: '0.64rem',
               fontWeight: 600,
-              color: '#e5e7eb',
-              background: '#12121a',
+              color: 'var(--text-primary)',
+              background: 'var(--bg-card)',
               border: '1px solid var(--border-bright)',
-              borderRadius: 5,
+              borderRadius: 6,
               cursor: 'pointer',
+              touchAction: 'manipulation',
             }}
           >
             Fit Targets
@@ -851,7 +780,7 @@ export default function AnalogChart({
       </div>
 
       {/* Main Chart Canvas + Crisp SVG Fan Band Overlay */}
-      <div ref={wrapperRef} style={{ position: 'relative', width: '100%', height: 480 }}>
+      <div ref={wrapperRef} className="analog-chart-viewport">
         <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
         {/* Resolution-independent SVG overlay for Percentile Fan Bands + Bold Median Lines */}
@@ -967,14 +896,18 @@ export default function AnalogChart({
               zIndex: 4,
               fontFamily: 'var(--font-mono)',
               fontSize: '0.6rem',
-              color: 'var(--text-muted)',
-              background: 'rgba(5,5,5,0.82)',
-              border: '1px solid #1e1e24',
-              borderRadius: 4,
+              color: 'var(--text-secondary)',
+              background: 'rgba(13, 20, 36, 0.88)',
+              border: '1px solid var(--border)',
+              borderRadius: 5,
               padding: '2px 7px',
+              maxWidth: 'calc(100% - 88px)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
             }}
           >
-            Bold line = typical path · Shaded area = normal range · Drag price axis to scroll
+            Bold line = typical path · Shaded area = normal range · Drag axis to scroll
           </div>
         )}
 
@@ -987,7 +920,7 @@ export default function AnalogChart({
               top: Math.max(12, tooltipPos.y - 54),
               pointerEvents: 'none',
               zIndex: 10,
-              background: 'rgba(10,10,14,0.96)',
+              background: 'rgba(15,23,42,0.96)',
               border: `1px solid ${hoveredMatch.match.outcome === 'tookOut' ? '#22c55e' : '#ef4444'}`,
               borderRadius: 6,
               padding: '7px 10px',
@@ -1022,9 +955,9 @@ export default function AnalogChart({
       {/* Hourly Scrubber Dots (1..23 UTC with PKT companion) */}
       <div
         style={{
-          padding: '10px 14px 12px',
-          borderTop: '1px solid #141418',
-          background: '#08080b',
+          padding: '10px 12px 12px',
+          borderTop: '1px solid var(--border)',
+          background: 'var(--bg-secondary)',
           display: 'flex',
           flexDirection: 'column',
           gap: 6,
@@ -1069,58 +1002,55 @@ export default function AnalogChart({
           </div>
         </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(23, minmax(0, 1fr))',
-            gap: 2,
-            alignItems: 'center',
-          }}
-        >
-          {hours.map((h) => {
-            const isActive = h === activeHour;
-            const isLiveDot = completedUtcHours !== null && h === completedUtcHours;
-            return (
-              <button
-                key={h}
-                type="button"
-                onClick={() => (isLiveDot ? onSnapLatest() : onSelectHour(h))}
-                title={isLiveDot ? `Auto UTC (${formatUtcHourWithPkt(h)})` : `Compare at ${formatUtcHourWithPkt(h)} (Manual)`}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 3,
-                  background: 'transparent',
-                  border: 'none',
-                  padding: '4px 0',
-                  cursor: 'pointer',
-                }}
-              >
-                <span
+        <div className="analog-scrubber-scroll">
+          <div className="analog-scrubber-grid">
+            {hours.map((h) => {
+              const isActive = h === activeHour;
+              const isLiveDot = completedUtcHours !== null && h === completedUtcHours;
+              return (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => (isLiveDot ? onSnapLatest() : onSelectHour(h))}
+                  title={isLiveDot ? `Auto UTC (${formatUtcHourWithPkt(h)})` : `Compare at ${formatUtcHourWithPkt(h)} (Manual)`}
                   style={{
-                    width: isActive ? 11 : 6,
-                    height: isActive ? 11 : 6,
-                    borderRadius: '50%',
-                    background: isActive ? '#38bdf8' : isLiveDot ? '#22c55e' : '#2d2d38',
-                    boxShadow: isActive ? '0 0 8px rgba(56,189,248,0.65)' : 'none',
-                    transition: 'all 0.12s ease',
-                  }}
-                />
-                <span
-                  style={{
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: '0.56rem',
-                    color: isActive ? '#38bdf8' : h % 4 === 0 ? '#9ca3af' : 'transparent',
-                    fontWeight: isActive ? 700 : 400,
-                    lineHeight: 1.1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 3,
+                    background: 'transparent',
+                    border: 'none',
+                    padding: '6px 0',
+                    minHeight: 34,
+                    cursor: 'pointer',
+                    touchAction: 'manipulation',
                   }}
                 >
-                  {h}h
-                </span>
-              </button>
-            );
-          })}
+                  <span
+                    style={{
+                      width: isActive ? 12 : 7,
+                      height: isActive ? 12 : 7,
+                      borderRadius: '50%',
+                      background: isActive ? '#38bdf8' : isLiveDot ? '#10b981' : '#334663',
+                      boxShadow: isActive ? '0 0 8px rgba(56,189,248,0.65)' : 'none',
+                      transition: 'all 0.12s ease',
+                    }}
+                  />
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '0.58rem',
+                      color: isActive ? '#38bdf8' : h % 4 === 0 ? '#94a3b8' : 'transparent',
+                      fontWeight: isActive ? 700 : 400,
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {h}h
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

@@ -80,7 +80,7 @@ function TimingHistogram({ histogram, cutoffUtc, accentColor }) {
                 className="analog-hist-bar"
                 style={{
                   height: `${heightPct}%`,
-                  background: b.count === 0 ? '#16161d' : isAfter ? accentColor : 'rgba(148,163,184,0.38)',
+                  background: b.count === 0 ? 'var(--border)' : isAfter ? accentColor : 'rgba(148,163,184,0.38)',
                 }}
               />
             </div>
@@ -142,7 +142,7 @@ function MetricAccordion({ title, metrics, cutoffUtc, expanded, onToggle, isDeta
       </button>
 
       {expanded && (
-        <div style={{ padding: '0 12px 12px', borderTop: '1px solid #16161d', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ padding: '0 12px 12px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 10 }}>
           {/* Timing */}
           <div style={{ paddingTop: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)', fontSize: '0.68rem', marginBottom: 4 }}>
@@ -171,7 +171,7 @@ function MetricAccordion({ title, metrics, cutoffUtc, expanded, onToggle, isDeta
                     fontFamily: 'var(--font-mono)',
                     fontSize: '0.72rem',
                     padding: '4px 8px',
-                    background: '#08080b',
+                    background: 'var(--bg-secondary)',
                     borderRadius: 5,
                   }}
                 >
@@ -190,13 +190,13 @@ function MetricAccordion({ title, metrics, cutoffUtc, expanded, onToggle, isDeta
           {/* Typical close price */}
           {isDetailed && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontFamily: 'var(--font-mono)', fontSize: '0.68rem' }}>
-              <div style={{ background: '#08080b', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 6, padding: '7px 8px' }}>
+              <div style={{ background: 'var(--bg-secondary)', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 6, padding: '7px 8px' }}>
                 <div style={{ color: '#4ade80', fontWeight: 700, marginBottom: 3 }}>IF IT BREAKS</div>
                 <div style={{ color: 'var(--text-secondary)' }}>
                   Usual close: <span style={{ color: '#fff' }}>{formatPct(metrics.tookOut.medianClosePct)}</span>
                 </div>
               </div>
-              <div style={{ background: '#08080b', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 6, padding: '7px 8px' }}>
+              <div style={{ background: 'var(--bg-secondary)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 6, padding: '7px 8px' }}>
                 <div style={{ color: '#f87171', fontWeight: 700, marginBottom: 3 }}>IF IT HOLDS</div>
                 <div style={{ color: 'var(--text-secondary)' }}>
                   Usual close: <span style={{ color: '#fff' }}>{formatPct(metrics.kept.medianClosePct)}</span>
@@ -464,7 +464,7 @@ export default function AnalogExplorer() {
       : config.customWeekdays.map((d) => DOW_SHORT[d]).join('/');
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: '#000000' }}>
+    <div className="app-shell">
       {/* Header matching Wolf Terminal */}
       <header className="header">
         <div className="container">
@@ -501,6 +501,17 @@ export default function AnalogExplorer() {
               </button>
             </div>
           </div>
+
+          <nav className="mobile-tool-nav" aria-label="Tools">
+            <Link href="/" className="mobile-tool-link active">
+              <IconClock size={13} color="var(--accent)" />
+              <span>Analog Explorer</span>
+            </Link>
+            <Link href="/ema-vwap" className="mobile-tool-link">
+              <IconLayers size={13} color="var(--text-muted)" />
+              <span>EMA × VWAP</span>
+            </Link>
+          </nav>
         </div>
       </header>
 
@@ -510,15 +521,15 @@ export default function AnalogExplorer() {
           {(loading || !analysis) && !error && (
             <div
               style={{
-                background: '#050505',
+                background: 'var(--bg-secondary)',
                 border: '1px solid var(--border)',
-                borderRadius: 10,
+                borderRadius: 12,
                 padding: '60px 24px',
                 textAlign: 'center',
               }}
             >
               <div className="loading-spinner" style={{ margin: '0 auto 14px' }} />
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.84rem', color: '#fff', marginBottom: 6 }}>
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.84rem', color: 'var(--text-primary)', marginBottom: 6 }}>
                 {progress.message}
               </div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
@@ -531,9 +542,9 @@ export default function AnalogExplorer() {
           {error && !dataset && (
             <div
               style={{
-                background: '#050505',
-                border: '1px solid rgba(239, 68, 68, 0.35)',
-                borderRadius: 10,
+                background: 'var(--bg-secondary)',
+                border: '1px solid rgba(244, 63, 94, 0.35)',
+                borderRadius: 12,
                 padding: '40px 24px',
                 textAlign: 'center',
               }}
@@ -599,13 +610,7 @@ export default function AnalogExplorer() {
                   />
 
                   {/* Compact Snapshot Strip below chart */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                      gap: 8,
-                    }}
-                  >
+                  <div className="analog-snapshot-grid">
                     {[
                       { label: 'OPEN (00:00 UTC / 05:00 PKT)', value: formatPrice(analysis.targetSnapshot.open), color: '#fff' },
                       {
@@ -632,7 +637,7 @@ export default function AnalogExplorer() {
                       <div
                         key={item.label}
                         style={{
-                          background: '#08080b',
+                          background: 'var(--bg-secondary)',
                           border: '1px solid var(--border)',
                           borderRadius: 7,
                           padding: '8px 10px',
@@ -666,7 +671,7 @@ export default function AnalogExplorer() {
                     return (
                       <div
                         style={{
-                          background: '#08080b',
+                          background: 'var(--bg-secondary)',
                           border: '1px solid var(--border)',
                           borderRadius: 9,
                           padding: '12px 14px',
@@ -722,7 +727,7 @@ export default function AnalogExplorer() {
                   {primary.closestMatches.length > 0 && (
                     <div
                       style={{
-                        background: '#08080b',
+                        background: 'var(--bg-secondary)',
                         border: '1px solid var(--border)',
                         borderRadius: 9,
                         overflow: 'hidden',
@@ -731,7 +736,7 @@ export default function AnalogExplorer() {
                       <div
                         style={{
                           padding: '10px 14px',
-                          borderBottom: '1px solid #16161d',
+                          borderBottom: '1px solid var(--border)',
                           display: 'flex',
                           flexWrap: 'wrap',
                           justifyContent: 'space-between',
@@ -762,10 +767,10 @@ export default function AnalogExplorer() {
                           </button>
                         )}
                       </div>
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
+                      <div className="analog-table-scroll">
+                        <table style={{ width: '100%', minWidth: 540, borderCollapse: 'collapse', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
                           <thead>
-                            <tr style={{ borderBottom: '1px solid #16161d', color: 'var(--text-muted)', textAlign: 'left' }}>
+                            <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', textAlign: 'left' }}>
                               <th style={{ padding: '7px 12px' }}>Date</th>
                               <th style={{ padding: '7px 8px' }}>Day</th>
                               <th style={{ padding: '7px 8px' }}>Outcome</th>
@@ -792,7 +797,7 @@ export default function AnalogExplorer() {
                                   onClick={() => setHighlightedDate((prev) => (prev === m.date ? null : m.date))}
                                   style={{
                                     cursor: 'pointer',
-                                    borderBottom: '1px solid #121218',
+                                    borderBottom: '1px solid var(--border)',
                                     background: isHighlighted ? 'rgba(56,189,248,0.12)' : 'transparent',
                                   }}
                                 >
@@ -835,7 +840,7 @@ export default function AnalogExplorer() {
                   {/* On-demand 60-Day Out-of-Sample Calibration Check (no SL/fees) */}
                   <div
                     style={{
-                      background: '#08080b',
+                      background: 'var(--bg-secondary)',
                       border: '1px solid var(--border)',
                       borderRadius: 9,
                       padding: '12px 14px',
@@ -957,7 +962,7 @@ export default function AnalogExplorer() {
                 {/* RIGHT: Control Panel */}
                 <aside className="analog-panel-col">
                   {/* Panel Header */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, paddingBottom: 10, borderBottom: '1px solid #16161d' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
                     <div>
                       <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>
                         {formatAssetTitle(config.symbol)} · Daily Candle
@@ -967,7 +972,7 @@ export default function AnalogExplorer() {
                       </div>
                     </div>
 
-                    <div style={{ display: 'inline-flex', background: '#0e0e14', border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}>
+                    <div style={{ display: 'inline-flex', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}>
                       {['simple', 'detailed'].map((m) => (
                         <button
                           key={m}
@@ -1044,11 +1049,11 @@ export default function AnalogExplorer() {
                   </div>
 
                   {/* COMPARE AT Dropdown + Auto UTC toggle */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div className="analog-compare-row">
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.64rem', color: 'var(--text-muted)', letterSpacing: '0.06em' }}>
                       COMPARE AT
                     </span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <div className="analog-compare-controls">
                       <select
                         value={analysis.isLiveMode ? 'auto' : String(analysis.compareAtHour)}
                         onChange={(e) => {
@@ -1058,11 +1063,11 @@ export default function AnalogExplorer() {
                         style={{
                           fontFamily: 'var(--font-mono)',
                           fontSize: '0.72rem',
-                          color: '#fff',
-                          background: '#0c0c10',
-                          border: analysis.isLiveMode ? '1px solid rgba(34,197,94,0.45)' : '1px solid var(--border)',
-                          borderRadius: 6,
-                          padding: '5px 8px',
+                          color: 'var(--text-primary)',
+                          background: 'var(--bg-card)',
+                          border: analysis.isLiveMode ? '1px solid rgba(16,185,129,0.5)' : '1px solid var(--border)',
+                          borderRadius: 7,
+                          padding: '6px 8px',
                           cursor: 'pointer',
                         }}
                       >
@@ -1111,7 +1116,7 @@ export default function AnalogExplorer() {
                           borderRadius: 4,
                           cursor: 'pointer',
                           border: cp.active ? '1px solid #38bdf8' : '1px solid var(--border)',
-                          background: cp.active ? 'rgba(56,189,248,0.16)' : '#0a0a0e',
+                          background: cp.active ? 'rgba(56,189,248,0.16)' : 'var(--bg-card)',
                           color: cp.active ? '#38bdf8' : 'var(--text-secondary)',
                         }}
                       >
@@ -1175,7 +1180,7 @@ export default function AnalogExplorer() {
                             CHECK OUTCOME
                           </span>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            <div style={{ display: 'inline-flex', background: '#0c0c10', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
+                            <div style={{ display: 'inline-flex', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
                               {[
                                 { id: 'high', label: 'High' },
                                 { id: 'low', label: 'Low' },
@@ -1231,7 +1236,7 @@ export default function AnalogExplorer() {
                               padding: '10px',
                               borderRadius: 8,
                               cursor: 'pointer',
-                              background: outcomeFilter === 'tookOut' ? 'rgba(34,197,94,0.16)' : '#0c0c10',
+                              background: outcomeFilter === 'tookOut' ? 'rgba(34,197,94,0.16)' : 'var(--bg-card)',
                               border: `1px solid ${outcomeFilter === 'tookOut' ? '#22c55e' : 'rgba(34,197,94,0.28)'}`,
                               opacity: outcomeFilter === 'kept' ? 0.45 : 1,
                             }}
@@ -1262,7 +1267,7 @@ export default function AnalogExplorer() {
                               padding: '10px',
                               borderRadius: 8,
                               cursor: 'pointer',
-                              background: outcomeFilter === 'kept' ? 'rgba(239,68,68,0.16)' : '#0c0c10',
+                              background: outcomeFilter === 'kept' ? 'rgba(239,68,68,0.16)' : 'var(--bg-card)',
                               border: `1px solid ${outcomeFilter === 'kept' ? '#ef4444' : 'rgba(239,68,68,0.28)'}`,
                               opacity: outcomeFilter === 'tookOut' ? 0.45 : 1,
                             }}
@@ -1287,7 +1292,7 @@ export default function AnalogExplorer() {
                         </div>
 
                         {/* Green / Red Split Bar */}
-                        <div style={{ display: 'flex', height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 8, background: '#16161d' }}>
+                        <div style={{ display: 'flex', height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 8, background: 'var(--border)' }}>
                           <div style={{ width: `${tookOutPct}%`, background: '#22c55e', transition: 'width 0.25s ease' }} />
                           <div style={{ width: `${keptPct}%`, background: '#ef4444', transition: 'width 0.25s ease' }} />
                         </div>
@@ -1339,7 +1344,7 @@ export default function AnalogExplorer() {
                                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.56rem', color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
                                     {condTargetLabel} ({activeCond.count} DAYS)
                                   </span>
-                                  <div style={{ display: 'inline-flex', background: '#0c0c10', border: '1px solid var(--border)', borderRadius: 4, overflow: 'hidden' }}>
+                                  <div style={{ display: 'inline-flex', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 4, overflow: 'hidden' }}>
                                     {[
                                       { id: 'high', label: 'Highs' },
                                       { id: 'low', label: 'Lows' },
@@ -1372,7 +1377,7 @@ export default function AnalogExplorer() {
                                     <div
                                       key={t.hitPct}
                                       style={{
-                                        background: '#09090d',
+                                        background: 'var(--bg-primary)',
                                         border: t.hitPct === 50 ? '1px solid #38bdf8' : '1px solid var(--border)',
                                         borderRadius: 5,
                                         padding: '5px 6px',
@@ -1408,7 +1413,7 @@ export default function AnalogExplorer() {
                         style={{
                           marginTop: 10,
                           padding: '9px 10px',
-                          background: '#0a0a0f',
+                          background: 'var(--bg-card)',
                           border: '1px solid var(--border)',
                           borderRadius: 7,
                           display: 'flex',
@@ -1462,7 +1467,7 @@ export default function AnalogExplorer() {
                               borderRadius: 4,
                               cursor: 'pointer',
                               border: config.filterHourOfExtreme ? '1px solid #38bdf8' : '1px solid var(--border)',
-                              background: config.filterHourOfExtreme ? 'rgba(56,189,248,0.16)' : '#111118',
+                              background: config.filterHourOfExtreme ? 'rgba(56,189,248,0.16)' : 'var(--bg-elevated)',
                               color: config.filterHourOfExtreme ? '#38bdf8' : 'var(--text-muted)',
                             }}
                           >

@@ -1,51 +1,52 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
-/* ════════════════════════════════════/* ═══════════════════════════════════════════
-   DESIGN TOKENS — PITCH BLACK WOLF TERMINAL
+/* ═══════════════════════════════════════════
+   DESIGN TOKENS — DEEP SLATE NAVY TERMINAL
  ═══════════════════════════════════════════ */
 :root, [data-theme="dark"], .theme-dark {
-  /* Pitch Black Wolf Terminal */
-  --bg-primary: #000000;
-  --bg-secondary: #08080a;
-  --bg-card: #0c0c0f;
-  --bg-card-hover: #14141a;
-  --bg-elevated: #15151c;
-  --bg-glass: rgba(0, 0, 0, 0.94);
-  --header-bg: rgba(0, 0, 0, 0.94);
+  /* Deep Slate Navy — calm, institutional dark mode */
+  --bg-primary: #0b1120;
+  --bg-secondary: #101726;
+  --bg-card: #151e30;
+  --bg-card-hover: #1b273e;
+  --bg-elevated: #1e293b;
+  --bg-chart: #0d1424;
+  --bg-glass: rgba(11, 17, 32, 0.92);
+  --header-bg: rgba(11, 17, 32, 0.92);
 
-  --border: #1e1e24;
-  --border-bright: #2d2d38;
-  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border: #243247;
+  --border-bright: #334663;
+  --border-subtle: rgba(148, 163, 184, 0.14);
 
-  --text-primary: #ffffff;
-  --text-secondary: #9ca3af;
-  --text-muted: #6b7280;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
 
   /* Accent Colors */
-  --bullish: #22c55e;
-  --bullish-dim: rgba(34, 197, 94, 0.12);
-  --bullish-glow: rgba(34, 197, 94, 0.2);
+  --bullish: #10b981;
+  --bullish-dim: rgba(16, 185, 129, 0.14);
+  --bullish-glow: rgba(16, 185, 129, 0.22);
 
-  --bearish: #ef4444;
-  --bearish-dim: rgba(239, 68, 68, 0.12);
-  --bearish-glow: rgba(239, 68, 68, 0.2);
+  --bearish: #f43f5e;
+  --bearish-dim: rgba(244, 63, 94, 0.14);
+  --bearish-glow: rgba(244, 63, 94, 0.22);
 
   --neutral: #38bdf8;
-  --neutral-dim: rgba(56, 189, 248, 0.12);
+  --neutral-dim: rgba(56, 189, 248, 0.14);
 
   --accent: #38bdf8;
-  --accent-dim: rgba(56, 189, 248, 0.12);
+  --accent-dim: rgba(56, 189, 248, 0.14);
   --accent-glow: rgba(56, 189, 248, 0.25);
 
-  --gold: #38bdf8;
-  --gold-dim: rgba(56, 189, 248, 0.1);
+  --gold: #f59e0b;
+  --gold-dim: rgba(245, 158, 11, 0.14);
 
-  --card-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
-  --grid-line: rgba(255, 255, 255, 0.015);
+  --card-shadow: 0 10px 30px rgba(2, 6, 23, 0.4);
+  --grid-line: rgba(148, 163, 184, 0.04);
 
   /* Gradients */
-  --grad-bullish: linear-gradient(135deg, #22c55e, #16a34a);
-  --grad-bearish: linear-gradient(135deg, #ef4444, #dc2626);
+  --grad-bullish: linear-gradient(135deg, #10b981, #059669);
+  --grad-bearish: linear-gradient(135deg, #f43f5e, #e11d48);
   --grad-neutral: linear-gradient(135deg, #38bdf8, #2563eb);
   --grad-accent: linear-gradient(135deg, #38bdf8, #2563eb);
   --grad-header: var(--header-bg);
@@ -54,8 +55,8 @@
   /* Spacing */
   --radius-sm: 6px;
   --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
 
   /* Typography */
   --font-main: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -138,7 +139,7 @@ body::before {
   content: '';
   position: fixed;
   inset: 0;
-  background: #000000 !important;
+  background: radial-gradient(ellipse 90% 55% at 50% -10%, rgba(56, 189, 248, 0.08), transparent 60%), var(--bg-primary);
   pointer-events: none;
   z-index: 0;
 }
@@ -192,11 +193,11 @@ body::after {
 }
 
 .logo-icon {
-  width: 38px;
-  height: 38px;
-  background: #000000 !important;
-  border: 1px solid #38bdf8;
-  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  background: var(--bg-card) !important;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -319,30 +320,32 @@ body::after {
 
 .btc-price-header {
   font-family: var(--font-mono);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   font-weight: 700;
-  color: #ffffff;
-  background: #0d0d0d;
-  padding: 5px 12px;
-  border-radius: 6px;
-  border: 1px solid #222222;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
   display: flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .live-badge-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  background: #000000;
-  border: 1px solid #262626;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  font-size: 0.75rem;
-  color: #ffffff;
+  font-size: 0.74rem;
+  color: var(--text-primary);
   cursor: pointer;
   transition: var(--transition);
+  white-space: nowrap;
 }
 
 .live-badge-btn:hover {
