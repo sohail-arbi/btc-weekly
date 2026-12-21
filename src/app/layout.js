@@ -1,8 +1,5 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import "./week-pattern.css";
-import "./wolf-levels.css";
-
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -15,9 +12,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "BTC Weekly — Wolf Terminal",
-  description: "Bitcoin weekly directional bias, key auction levels, session probabilities, and statistical market structure.",
-  keywords: "btc weekly, key levels, pdh, pdl, pwh, pwl, weekly open, bitcoin levels, pivot finder, fractal finder",
+  title: "Wolf Terminal — Analog Day Explorer & EMA×VWAP",
+  description: "BTC intraday Analog Day Explorer (up to 5y lookback) and EMA 200 × VWAP Coin Finder.",
   icons: {
     icon: [
       { url: '/icon.svg', type: 'image/svg+xml' },
@@ -27,8 +23,8 @@ export const metadata = {
     apple: '/icon.svg',
   },
   openGraph: {
-    title: "BTC Weekly — Wolf Terminal",
-    description: "Bitcoin weekly directional bias, key levels, and statistical market structure.",
+    title: "Wolf Terminal — Analog Day Explorer & EMA×VWAP",
+    description: "BTC intraday Analog Day Explorer (up to 5y lookback) and EMA 200 × VWAP Coin Finder.",
     type: "website",
   },
 };
