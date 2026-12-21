@@ -2,7 +2,7 @@ import type { AnalogConfig, MatchMode } from './config.ts';
 import { parseTimingCutoffMinutes } from './config.ts';
 import type { Candle, UtcSession } from './types.ts';
 import { FIFTEEN_MIN_MS, ONE_DAY_MS, getCompletedUtcHours } from './dataLoader.ts';
-import { formatUtcHhmmWithPkt } from './time.ts';
+import { formatUtcHhmmWithPkt, formatUtcHourWithPkt } from './time.ts';
 
 export type OutcomeKind = 'kept' | 'tookOut';
 export type OutcomeFilter = 'all' | 'kept' | 'tookOut';
@@ -75,6 +75,18 @@ export interface MatchedDay {
   endPct: number;
   /** End-of-day projected price on today's anchor */
   endPrice: number;
+  /** Whether price broke above highSoFar after hour N */
+  didTakeOutHigh: boolean;
+  /** Whether price broke below lowSoFar after hour N */
+  didTakeOutLow: boolean;
+  /** True when the session's final daily high was already formed before hour N */
+  highInByNow: boolean;
+  /** True when the session's final daily low was already formed before hour N */
+  lowInByNow: boolean;
+  /** Full-session final high % change vs hour-N anchor */
+  finalHighPctFromAnchor: number;
+  /** Full-session final low % change vs hour-N anchor */
+  finalLowPctFromAnchor: number;
 }
 
 export interface PercentileLevel {
@@ -191,6 +203,56 @@ export interface CalibrationResult {
   recentDays: CalibrationDayResult[];
 }
 
+export type ExtremeAgeBucket = 'fresh' | 'aging' | 'old';
+
+export interface HourContext {
+  /** % of ALL eligible historical days that kept the high/low from this hour through 24:00 UTC */
+  baselineKeptPct: number | null;
+  baselineTookOutPct: number | null;
+  baselineSampleSize: number;
+  /** Matched kept % minus baseline kept % (positive = stronger hold than normal for this hour) */
+  keptEdgePts: number | null;
+  tookOutEdgePts: number | null;
+  /** Exact fractional UTC hour today's highSoFar/lowSoFar formed */
+  extremeFormedHourUtc: number;
+  /** Hours elapsed between when the extreme formed and compareAtHour */
+  extremeAgeHours: number;
+  extremeAgeBucket: ExtremeAgeBucket;
+  extremeAgeLabel: 'FRESH' | 'MID-AGE' | 'OLD';
+  /** % of ALL eligible days with the same age bucket that kept the high/low */
+  sameAgeKeptPct: number | null;
+  sameAgeSampleSize: number;
+  /** Plain-English 1-line summary comparing today's odds against normal for this hour */
+  edgeSummary: string;
+}
+
+export interface TargetLadderLevel {
+  /** % of days in this group that reached at least this price (80 = easy, 50 = realistic, 20 = stretched) */
+  hitPct: 80 | 50 | 20;
+  price: number;
+  pctFromAnchor: number;
+}
+
+export interface OutcomeGroupCondition {
+  count: number;
+  pctOfMatches: number;
+  pctHighInByNow: number;
+  pctLowInByNow: number;
+  highTargets: TargetLadderLevel[];
+  lowTargets: TargetLadderLevel[];
+  bands: GroupPathSummary | null;
+  headline: string;
+  detail: string;
+}
+
+export interface CrossSideBreakdown {
+  side: 'high' | 'low';
+  tookOutLabel: string;
+  keptLabel: string;
+  tookOut: OutcomeGroupCondition;
+  kept: OutcomeGroupCondition;
+}
+
 export interface ModeMetrics {
   mode: MatchMode;
   keptLabel: string;
@@ -203,6 +265,7 @@ export interface ModeMetrics {
   samplePctOfAll: number;
   isSmallSample: boolean;
   sampleQuality: SampleQuality;
+  hourContext: HourContext;
   kept: GroupSummary;
   tookOut: GroupSummary;
   keptBands: GroupPathSummary | null;
@@ -212,6 +275,10 @@ export interface ModeMetrics {
   tookOutPathRange: GroupPathRangeStats | null;
   keyLevel: KeyLevelResult | null;
   breakout: BreakoutStats;
+  crossOutcomes: {
+    high: CrossSideBreakdown;
+    low: CrossSideBreakdown;
+  };
   matches: MatchedDay[];
   closestMatches: MatchedDay[];
   highExtreme: MatchedDay | null;
@@ -453,6 +520,10 @@ export function classifyHistoricalDay(
 
   const endPct = ((session.close - snapshot.anchorPrice) / snapshot.anchorPrice) * 100;
   const endPrice = targetAnchorPrice * (1 + endPct / 100);
+  const didTakeOutHigh = postMax > snapshot.highSoFar;
+  const didTakeOutLow = postMin < snapshot.lowSoFar;
+  const finalHighPctFromAnchor = ((finalHigh - snapshot.anchorPrice) / snapshot.anchorPrice) * 100;
+  const finalLowPctFromAnchor = ((finalLow - snapshot.anchorPrice) / snapshot.anchorPrice) * 100;
 
   return {
     date: session.date,
@@ -472,6 +543,12 @@ export function classifyHistoricalDay(
     path,
     endPct,
     endPrice,
+    didTakeOutHigh,
+    didTakeOutLow,
+    highInByNow: !didTakeOutHigh,
+    lowInByNow: !didTakeOutLow,
+    finalHighPctFromAnchor,
+    finalLowPctFromAnchor,
   };
 }
 
@@ -839,6 +916,185 @@ export function runModeAnalysis(
     config.minSampleSize
   );
 
+  // Baseline hold rate for this exact hour + same high/low age bucket across ALL eligible days
+  const targetFormedHr = isHigh ? targetSnapshot.hourOfHighSoFar : targetSnapshot.hourOfLowSoFar;
+  const extremeAgeHours = Math.max(0, compareAtHour - targetFormedHr);
+  const bucketOf = (ageH: number): ExtremeAgeBucket =>
+    ageH <= 2 ? 'fresh' : ageH >= 6 ? 'old' : 'aging';
+  const extremeAgeBucket = bucketOf(extremeAgeHours);
+  const extremeAgeLabel: HourContext['extremeAgeLabel'] =
+    extremeAgeBucket === 'fresh' ? 'FRESH' : extremeAgeBucket === 'old' ? 'OLD' : 'MID-AGE';
+
+  let baseTotal = 0;
+  let baseKept = 0;
+  let sameAgeTotal = 0;
+  let sameAgeKept = 0;
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    const cutoffMs = c.session.startMs + compareAtHour * 3600000;
+    const extVal = isHigh ? c.snapshot.highSoFar : c.snapshot.lowSoFar;
+    let broke = false;
+    for (let j = 0; j < c.session.candles.length; j++) {
+      const bar = c.session.candles[j];
+      if (bar.time < cutoffMs) continue;
+      if (isHigh ? bar.high > extVal : bar.low < extVal) {
+        broke = true;
+        break;
+      }
+    }
+    const keptIt = !broke;
+    baseTotal++;
+    if (keptIt) baseKept++;
+
+    const cFormed = isHigh ? c.snapshot.hourOfHighSoFar : c.snapshot.hourOfLowSoFar;
+    const cAge = Math.max(0, compareAtHour - cFormed);
+    if (bucketOf(cAge) === extremeAgeBucket) {
+      sameAgeTotal++;
+      if (keptIt) sameAgeKept++;
+    }
+  }
+
+  const baselineKeptPct = baseTotal > 0 ? (baseKept / baseTotal) * 100 : null;
+  const baselineTookOutPct = baselineKeptPct !== null ? 100 - baselineKeptPct : null;
+  const keptEdgePts =
+    baselineKeptPct !== null && matches.length > 0
+      ? keptSummary.pctOfMatches - baselineKeptPct
+      : null;
+  const tookOutEdgePts =
+    baselineTookOutPct !== null && matches.length > 0
+      ? tookOutSummary.pctOfMatches - baselineTookOutPct
+      : null;
+  const sameAgeKeptPct = sameAgeTotal > 0 ? (sameAgeKept / sameAgeTotal) * 100 : null;
+
+  const sideNoun = isHigh ? 'high' : 'low';
+  let edgeSummary = 'Not enough days to compare against normal.';
+  if (keptEdgePts !== null && baselineKeptPct !== null) {
+    const absEdge = Math.abs(keptEdgePts);
+    if (absEdge < 5) {
+      edgeSummary = `About normal for ${formatUtcHourWithPkt(compareAtHour)} (${baselineKeptPct.toFixed(0)}% usually hold the ${sideNoun}).`;
+    } else if (keptEdgePts > 0) {
+      edgeSummary = `Stronger hold than normal (+${keptEdgePts.toFixed(0)}% vs ${baselineKeptPct.toFixed(0)}% usual at this hour).`;
+    } else {
+      edgeSummary = `More likely to break than normal (+${absEdge.toFixed(0)}% break chance vs ${baselineTookOutPct?.toFixed(0)}% usual).`;
+    }
+  }
+
+  const hourContext: HourContext = {
+    baselineKeptPct,
+    baselineTookOutPct,
+    baselineSampleSize: baseTotal,
+    keptEdgePts,
+    tookOutEdgePts,
+    extremeFormedHourUtc: targetFormedHr,
+    extremeAgeHours,
+    extremeAgeBucket,
+    extremeAgeLabel,
+    sameAgeKeptPct,
+    sameAgeSampleSize: sameAgeTotal,
+    edgeSummary,
+  };
+
+  // Build cross-side outcome breakdowns (match high -> check low, or match low -> check high)
+  const buildCondition = (
+    group: MatchedDay[],
+    side: 'high' | 'low',
+    kind: OutcomeKind
+  ): OutcomeGroupCondition => {
+    const n = group.length;
+    const pctOfMatches = matches.length > 0 ? (n / matches.length) * 100 : 0;
+    const highInCount = group.filter((d) => d.highInByNow).length;
+    const lowInCount = group.filter((d) => d.lowInByNow).length;
+    const pctHighInByNow = n > 0 ? (highInCount / n) * 100 : 0;
+    const pctLowInByNow = n > 0 ? (lowInCount / n) * 100 : 0;
+
+    const hiPcts = group.map((d) => d.finalHighPctFromAnchor);
+    const loPcts = group.map((d) => d.finalLowPctFromAnchor);
+
+    // 80% reached = lower tail for highs (p20) and upper tail for lows (p80)
+    const makeHighTarget = (hitPct: 80 | 50 | 20): TargetLadderLevel | null => {
+      const p = hitPct === 80 ? 20 : hitPct === 50 ? 50 : 80;
+      const pct = percentile(hiPcts, p);
+      if (pct === null) return null;
+      return { hitPct, pctFromAnchor: pct, price: targetSnapshot.anchorPrice * (1 + pct / 100) };
+    };
+    const makeLowTarget = (hitPct: 80 | 50 | 20): TargetLadderLevel | null => {
+      const p = hitPct === 80 ? 80 : hitPct === 50 ? 50 : 20;
+      const pct = percentile(loPcts, p);
+      if (pct === null) return null;
+      return { hitPct, pctFromAnchor: pct, price: targetSnapshot.anchorPrice * (1 + pct / 100) };
+    };
+
+    const highTargets = ([80, 50, 20] as const)
+      .map(makeHighTarget)
+      .filter((t): t is TargetLadderLevel => t !== null);
+    const lowTargets = ([80, 50, 20] as const)
+      .map(makeLowTarget)
+      .filter((t): t is TargetLadderLevel => t !== null);
+
+    let headline = 'No matching days in this group.';
+    let detail = '';
+    if (n > 0) {
+      const hiStr = formatPricePlain(targetSnapshot.highSoFar);
+      const loStr = formatPricePlain(targetSnapshot.lowSoFar);
+      if (side === 'low' && kind === 'tookOut') {
+        headline = `${pctHighInByNow.toFixed(0)}% already had the high in by now`;
+        detail =
+          pctHighInByNow >= 65
+            ? `Below ${hiStr}: high holds, low likely goes. Above ${hiStr}: read is wrong.`
+            : `${(100 - pctHighInByNow).toFixed(0)}% pushed higher before breaking the low.`;
+      } else if (side === 'low' && kind === 'kept') {
+        const laterHigh = 100 - pctHighInByNow;
+        headline = `${laterHigh.toFixed(0)}% put the high in AFTER now`;
+        detail =
+          laterHigh >= 65
+            ? `Above ${loStr}: low holds, room higher. Below ${loStr}: read is wrong.`
+            : `${pctHighInByNow.toFixed(0)}% already made their high too.`;
+      } else if (side === 'high' && kind === 'tookOut') {
+        headline = `${pctLowInByNow.toFixed(0)}% already had the low in by now`;
+        detail =
+          pctLowInByNow >= 65
+            ? `Above ${loStr}: low holds, high likely goes. Below ${loStr}: read is wrong.`
+            : `${(100 - pctLowInByNow).toFixed(0)}% dipped lower before breaking the high.`;
+      } else {
+        const laterLow = 100 - pctLowInByNow;
+        headline = `${laterLow.toFixed(0)}% put the low in AFTER now`;
+        detail =
+          laterLow >= 65
+            ? `Below ${hiStr}: high holds, room lower. Above ${hiStr}: read is wrong.`
+            : `${pctLowInByNow.toFixed(0)}% already made their low too.`;
+      }
+    }
+
+    return {
+      count: n,
+      pctOfMatches,
+      pctHighInByNow,
+      pctLowInByNow,
+      highTargets,
+      lowTargets,
+      bands: computeGroupPathBands(group, compareAtHour, targetSnapshot.anchorPrice),
+      headline,
+      detail,
+    };
+  };
+
+  const crossOutcomes = {
+    high: {
+      side: 'high' as const,
+      tookOutLabel: 'Took out the high',
+      keptLabel: 'Kept the high',
+      tookOut: buildCondition(matches.filter((m) => m.didTakeOutHigh), 'high', 'tookOut'),
+      kept: buildCondition(matches.filter((m) => !m.didTakeOutHigh), 'high', 'kept'),
+    },
+    low: {
+      side: 'low' as const,
+      tookOutLabel: 'Took out the low',
+      keptLabel: 'Kept the low',
+      tookOut: buildCondition(matches.filter((m) => m.didTakeOutLow), 'low', 'tookOut'),
+      kept: buildCondition(matches.filter((m) => !m.didTakeOutLow), 'low', 'kept'),
+    },
+  };
+
   return {
     mode,
     keptLabel: isHigh ? 'Kept the high' : 'Kept the low',
@@ -851,6 +1107,7 @@ export function runModeAnalysis(
     samplePctOfAll: candidates.length > 0 ? (matches.length / candidates.length) * 100 : 0,
     isSmallSample: matches.length < config.minSampleSize,
     sampleQuality,
+    hourContext,
     kept: keptSummary,
     tookOut: tookOutSummary,
     keptBands,
@@ -860,6 +1117,7 @@ export function runModeAnalysis(
     tookOutPathRange,
     keyLevel,
     breakout,
+    crossOutcomes,
     matches,
     closestMatches,
     highExtreme,

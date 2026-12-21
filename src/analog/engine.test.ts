@@ -296,6 +296,19 @@ test('path range stats, sample quality, closestMatches, and walk-forward calibra
   assert.ok(analysis.primary.allPathRange.medMaxDownPct >= 0);
   assert.ok(analysis.primary.closestMatches.length === 10);
   assert.equal(analysis.primary.sampleQuality.tier, 'strong');
+  assert.ok(analysis.primary.hourContext.baselineSampleSize > 0);
+  assert.ok(analysis.primary.hourContext.baselineKeptPct !== null);
+  assert.ok(analysis.primary.hourContext.baselineTookOutPct !== null);
+  assert.ok(Math.abs(analysis.primary.hourContext.baselineKeptPct + analysis.primary.hourContext.baselineTookOutPct - 100) < 0.01);
+  assert.ok(['fresh', 'aging', 'old'].includes(analysis.primary.hourContext.extremeAgeBucket));
+  assert.ok(analysis.primary.hourContext.edgeSummary.length > 0);
+  assert.ok(analysis.primary.crossOutcomes.high.tookOut.count + analysis.primary.crossOutcomes.high.kept.count === analysis.primary.totalMatches);
+  assert.ok(analysis.primary.crossOutcomes.low.tookOut.count + analysis.primary.crossOutcomes.low.kept.count === analysis.primary.totalMatches);
+  const keptLowTargets = analysis.primary.crossOutcomes.low.kept.highTargets;
+  if (keptLowTargets.length === 3) {
+    // 80% target <= 50% target <= 20% target for highs
+    assert.ok(keptLowTargets[0].price <= keptLowTargets[1].price && keptLowTargets[1].price <= keptLowTargets[2].price);
+  }
 
   const cal = runWalkForwardCalibration(sessions, cfg, 8, 20);
   assert.ok(cal);

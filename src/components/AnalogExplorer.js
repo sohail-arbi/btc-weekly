@@ -20,6 +20,7 @@ import {
   utcHourToPkt,
   formatUtcHhmmWithPkt,
   formatTimestampUtcPkt,
+  formatFractionalUtcHourWithPkt,
   utcHhmmToPkt,
 } from '@/analog/time';
 import { runAnalogAnalysis, runWalkForwardCalibration } from '@/analog/engine';
@@ -222,6 +223,7 @@ export default function AnalogExplorer() {
   const [utcNowMs, setUtcNowMs] = useState(null);
   const [nextRefreshSec, setNextRefreshSec] = useState(60);
 
+  const [outcomeSideOverride, setOutcomeSideOverride] = useState(null); // null | 'high' | 'low'
   const [outcomeFilter, setOutcomeFilter] = useState('all'); // 'all' | 'tookOut' | 'kept'
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [expandedHigh, setExpandedHigh] = useState(true);
@@ -414,6 +416,7 @@ export default function AnalogExplorer() {
   };
 
   const handleReset = () => {
+    setOutcomeSideOverride(null);
     setOutcomeFilter('all');
     updateConfig({
       matchMode: DEFAULT_ANALOG_CONFIG.matchMode,
@@ -574,6 +577,7 @@ export default function AnalogExplorer() {
                   <AnalogChart
                     sessions={dataset.sessions}
                     analysis={analysis}
+                    outcomeSide={outcomeSideOverride}
                     outcomeFilter={outcomeFilter}
                     isLiveMode={analysis.isLiveMode}
                     completedUtcHours={completedUtcHours}
@@ -1013,6 +1017,8 @@ export default function AnalogExplorer() {
                         className={`analog-btn-toggle ${config.matchMode === 'similarHighs' ? 'active' : ''}`}
                         onClick={() => {
                           updateConfig({ matchMode: 'similarHighs' });
+                          setOutcomeSideOverride(null);
+                          setOutcomeFilter('all');
                           setExpandedHigh(true);
                           setExpandedLow(false);
                         }}
@@ -1024,6 +1030,8 @@ export default function AnalogExplorer() {
                         className={`analog-btn-toggle ${config.matchMode === 'similarLows' ? 'active' : ''}`}
                         onClick={() => {
                           updateConfig({ matchMode: 'similarLows' });
+                          setOutcomeSideOverride(null);
+                          setOutcomeFilter('all');
                           setExpandedHigh(false);
                           setExpandedLow(true);
                         }}
@@ -1079,84 +1087,351 @@ export default function AnalogExplorer() {
                     </div>
                   </div>
 
-                  {/* FILTER BY OUTCOME Cards + Split Bar */}
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.64rem', color: 'var(--text-muted)', letterSpacing: '0.06em' }}>
-                        FILTER BY OUTCOME
-                      </span>
+                  {/* Fixed Daily Checkpoints (stops probability from jumping randomly) */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: -4 }}>
+                    {[
+                      { label: 'Auto UTC', hour: null, active: analysis.isLiveMode },
+                      { label: 'London 08:00 / 13:00 PKT', hour: 8, active: !analysis.isLiveMode && analysis.compareAtHour === 8 },
+                      { label: 'Pre-NY 13:00 / 18:00 PKT', hour: 13, active: !analysis.isLiveMode && analysis.compareAtHour === 13 },
+                    ].map((cp) => (
                       <button
+                        key={cp.label}
                         type="button"
-                        onClick={handleSwitchOutcome}
+                        onClick={() => {
+                          setHighlightedDate(null);
+                          updateConfig({ compareAtHour: cp.hour });
+                        }}
                         style={{
+                          padding: '3px 7px',
                           fontFamily: 'var(--font-mono)',
-                          fontSize: '0.64rem',
-                          color: '#38bdf8',
-                          background: 'transparent',
-                          border: 'none',
+                          fontSize: '0.58rem',
+                          fontWeight: cp.active ? 700 : 500,
+                          borderRadius: 4,
                           cursor: 'pointer',
+                          border: cp.active ? '1px solid #38bdf8' : '1px solid var(--border)',
+                          background: cp.active ? 'rgba(56,189,248,0.16)' : '#0a0a0e',
+                          color: cp.active ? '#38bdf8' : 'var(--text-secondary)',
                         }}
                       >
-                        Switch ⇄
+                        {cp.label}
                       </button>
-                    </div>
-
-                    <div className="analog-outcome-grid">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleOutcome('tookOut')}
-                        style={{
-                          textAlign: 'left',
-                          padding: '10px',
-                          borderRadius: 8,
-                          cursor: 'pointer',
-                          background: outcomeFilter === 'tookOut' ? 'rgba(34,197,94,0.16)' : '#0c0c10',
-                          border: `1px solid ${outcomeFilter === 'tookOut' ? '#22c55e' : 'rgba(34,197,94,0.28)'}`,
-                          opacity: outcomeFilter === 'kept' ? 0.45 : 1,
-                        }}
-                      >
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.62rem', color: '#4ade80', marginBottom: 4 }}>
-                          {primary.tookOutLabel}
-                        </div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>
-                          {primary.tookOut.pctOfMatches.toFixed(0)}%
-                        </div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--text-secondary)' }}>
-                          {primary.tookOut.count} days
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleOutcome('kept')}
-                        style={{
-                          textAlign: 'left',
-                          padding: '10px',
-                          borderRadius: 8,
-                          cursor: 'pointer',
-                          background: outcomeFilter === 'kept' ? 'rgba(239,68,68,0.16)' : '#0c0c10',
-                          border: `1px solid ${outcomeFilter === 'kept' ? '#ef4444' : 'rgba(239,68,68,0.28)'}`,
-                          opacity: outcomeFilter === 'tookOut' ? 0.45 : 1,
-                        }}
-                      >
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.62rem', color: '#f87171', marginBottom: 4 }}>
-                          {primary.keptLabel}
-                        </div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>
-                          {primary.kept.pctOfMatches.toFixed(0)}%
-                        </div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--text-secondary)' }}>
-                          {primary.kept.count} days
-                        </div>
-                      </button>
-                    </div>
-
-                    {/* Green / Red Split Bar */}
-                    <div style={{ display: 'flex', height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 8, background: '#16161d' }}>
-                      <div style={{ width: `${primary.tookOut.pctOfMatches}%`, background: '#22c55e', transition: 'width 0.25s ease' }} />
-                      <div style={{ width: `${primary.kept.pctOfMatches}%`, background: '#ef4444', transition: 'width 0.25s ease' }} />
-                    </div>
+                    ))}
                   </div>
+
+                  {/* FILTER BY OUTCOME Cards + Cross-Side Check (High / Low) + Split Bar */}
+                  {(() => {
+                    const primarySide = primary.mode === 'similarHighs' ? 'high' : 'low';
+                    const activeSide = outcomeSideOverride || primarySide;
+                    const isSameSide = activeSide === primarySide;
+                    const sideData = primary.crossOutcomes?.[activeSide];
+                    const tookOutCount = sideData?.tookOut?.count ?? primary.tookOut.count;
+                    const keptCount = sideData?.kept?.count ?? primary.kept.count;
+                    const tookOutPct = sideData?.tookOut?.pctOfMatches ?? primary.tookOut.pctOfMatches;
+                    const keptPct = sideData?.kept?.pctOfMatches ?? primary.kept.pctOfMatches;
+                    const tookOutLbl = sideData?.tookOutLabel ?? primary.tookOutLabel;
+                    const keptLbl = sideData?.keptLabel ?? primary.keptLabel;
+                    const activeCond =
+                      outcomeFilter === 'tookOut'
+                        ? sideData?.tookOut
+                        : outcomeFilter === 'kept'
+                          ? sideData?.kept
+                          : null;
+                    const condTargetIsHigh =
+                      (activeSide === 'low' && outcomeFilter === 'kept') ||
+                      (activeSide === 'high' && outcomeFilter === 'tookOut');
+                    const condTargets = activeCond
+                      ? condTargetIsHigh
+                        ? activeCond.highTargets
+                        : activeCond.lowTargets
+                      : [];
+                    const condTargetLabel = condTargetIsHigh ? 'HIGH TARGETS' : 'LOW TARGETS';
+                    const condPctOfAll =
+                      activeCond && primary.totalEligible > 0
+                        ? (activeCond.count / primary.totalEligible) * 100
+                        : null;
+
+                    return (
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.64rem', color: 'var(--text-muted)', letterSpacing: '0.06em' }}>
+                            CHECK OUTCOME
+                          </span>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <div style={{ display: 'inline-flex', background: '#0c0c10', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden' }}>
+                              {[
+                                { id: 'high', label: 'High' },
+                                { id: 'low', label: 'Low' },
+                              ].map((opt) => {
+                                const sel = activeSide === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setOutcomeSideOverride(opt.id);
+                                      setHighlightedDate(null);
+                                    }}
+                                    style={{
+                                      padding: '2px 8px',
+                                      fontFamily: 'var(--font-mono)',
+                                      fontSize: '0.58rem',
+                                      fontWeight: sel ? 700 : 500,
+                                      border: 'none',
+                                      cursor: 'pointer',
+                                      background: sel ? '#38bdf8' : 'transparent',
+                                      color: sel ? '#000' : 'var(--text-muted)',
+                                    }}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleSwitchOutcome}
+                              style={{
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: '0.62rem',
+                                color: '#38bdf8',
+                                background: 'transparent',
+                                border: 'none',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Switch ⇄
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="analog-outcome-grid">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleOutcome('tookOut')}
+                            style={{
+                              textAlign: 'left',
+                              padding: '10px',
+                              borderRadius: 8,
+                              cursor: 'pointer',
+                              background: outcomeFilter === 'tookOut' ? 'rgba(34,197,94,0.16)' : '#0c0c10',
+                              border: `1px solid ${outcomeFilter === 'tookOut' ? '#22c55e' : 'rgba(34,197,94,0.28)'}`,
+                              opacity: outcomeFilter === 'kept' ? 0.45 : 1,
+                            }}
+                          >
+                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.62rem', color: '#4ade80', marginBottom: 4 }}>
+                              {tookOutLbl}
+                            </div>
+                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>
+                              {tookOutPct.toFixed(0)}%
+                            </div>
+                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--text-secondary)' }}>
+                              {tookOutCount} days
+                            </div>
+                            {isSameSide && primary.hourContext?.baselineTookOutPct !== null && primary.hourContext?.tookOutEdgePts !== null && (
+                              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.58rem', color: primary.hourContext.tookOutEdgePts >= 5 ? '#4ade80' : primary.hourContext.tookOutEdgePts <= -5 ? '#f87171' : 'var(--text-muted)', marginTop: 3 }}>
+                                vs {primary.hourContext.baselineTookOutPct.toFixed(0)}% usual (
+                                {primary.hourContext.tookOutEdgePts >= 0 ? '+' : ''}
+                                {primary.hourContext.tookOutEdgePts.toFixed(0)}%)
+                              </div>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleOutcome('kept')}
+                            style={{
+                              textAlign: 'left',
+                              padding: '10px',
+                              borderRadius: 8,
+                              cursor: 'pointer',
+                              background: outcomeFilter === 'kept' ? 'rgba(239,68,68,0.16)' : '#0c0c10',
+                              border: `1px solid ${outcomeFilter === 'kept' ? '#ef4444' : 'rgba(239,68,68,0.28)'}`,
+                              opacity: outcomeFilter === 'tookOut' ? 0.45 : 1,
+                            }}
+                          >
+                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.62rem', color: '#f87171', marginBottom: 4 }}>
+                              {keptLbl}
+                            </div>
+                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>
+                              {keptPct.toFixed(0)}%
+                            </div>
+                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.66rem', color: 'var(--text-secondary)' }}>
+                              {keptCount} days
+                            </div>
+                            {isSameSide && primary.hourContext?.baselineKeptPct !== null && primary.hourContext?.keptEdgePts !== null && (
+                              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.58rem', color: primary.hourContext.keptEdgePts >= 5 ? '#f87171' : primary.hourContext.keptEdgePts <= -5 ? '#4ade80' : 'var(--text-muted)', marginTop: 3 }}>
+                                vs {primary.hourContext.baselineKeptPct.toFixed(0)}% usual (
+                                {primary.hourContext.keptEdgePts >= 0 ? '+' : ''}
+                                {primary.hourContext.keptEdgePts.toFixed(0)}%)
+                              </div>
+                            )}
+                          </button>
+                        </div>
+
+                        {/* Green / Red Split Bar */}
+                        <div style={{ display: 'flex', height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 8, background: '#16161d' }}>
+                          <div style={{ width: `${tookOutPct}%`, background: '#22c55e', transition: 'width 0.25s ease' }} />
+                          <div style={{ width: `${keptPct}%`, background: '#ef4444', transition: 'width 0.25s ease' }} />
+                        </div>
+
+                        {/* Condition & 80/50/20 Target Ladder for the selected outcome group */}
+                        {activeCond && activeCond.count > 0 ? (
+                          <div
+                            style={{
+                              marginTop: 10,
+                              padding: '10px',
+                              background: outcomeFilter === 'tookOut' ? 'rgba(34,197,94,0.06)' : 'rgba(239,68,68,0.06)',
+                              border: `1px solid ${outcomeFilter === 'tookOut' ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}`,
+                              borderRadius: 7,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 7,
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6rem', color: outcomeFilter === 'tookOut' ? '#4ade80' : '#f87171', fontWeight: 700, letterSpacing: '0.05em' }}>
+                                KEY CONDITION ({activeCond.count} DAYS{condPctOfAll !== null ? ` · ${condPctOfAll.toFixed(0)}% OF ALL` : ''})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setOutcomeFilter('all')}
+                                style={{ fontFamily: 'var(--font-mono)', fontSize: '0.58rem', color: 'var(--text-muted)', background: 'transparent', border: 'none', cursor: 'pointer' }}
+                              >
+                                Show both ×
+                              </button>
+                            </div>
+                            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fff', lineHeight: 1.35 }}>
+                              {activeCond.headline}
+                            </div>
+                            {activeCond.detail && (
+                              <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', lineHeight: 1.35 }}>
+                                {activeCond.detail}
+                              </div>
+                            )}
+
+                            {activeCond.count < 25 && (
+                              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6rem', color: '#f87171' }}>
+                                Only {activeCond.count} days — very few events (treat as a lean, not a guarantee).
+                              </div>
+                            )}
+
+                            {condTargets.length > 0 && (
+                              <div style={{ marginTop: 2 }}>
+                                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.56rem', color: 'var(--text-muted)', marginBottom: 4, letterSpacing: '0.05em' }}>
+                                  {condTargetLabel} ({activeCond.count} DAYS)
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 5 }}>
+                                  {condTargets.map((t) => (
+                                    <div
+                                      key={t.hitPct}
+                                      style={{
+                                        background: '#09090d',
+                                        border: t.hitPct === 50 ? '1px solid #38bdf8' : '1px solid var(--border)',
+                                        borderRadius: 5,
+                                        padding: '5px 6px',
+                                        textAlign: 'center',
+                                      }}
+                                    >
+                                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.55rem', color: 'var(--text-muted)' }}>
+                                        {t.hitPct}% {t.hitPct === 80 ? 'easy' : t.hitPct === 50 ? 'realistic' : 'stretch'}
+                                      </div>
+                                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', fontWeight: 700, color: condTargetIsHigh ? '#4ade80' : '#f87171' }}>
+                                        {formatPrice(t.price)}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.58rem', color: 'var(--text-muted)', marginTop: 6 }}>
+                            Click either card above to see its condition & 80% / 50% / 20% targets.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                    {/* Level Timing, Age & Normal-for-Hour Context Card */}
+                    {primary.hourContext && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          padding: '9px 10px',
+                          background: '#0a0a0f',
+                          border: '1px solid var(--border)',
+                          borderRadius: 7,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ fontSize: '0.7rem', color: '#e5e7eb', lineHeight: 1.35 }}>
+                          {primary.hourContext.edgeSummary}
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span
+                              style={{
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: '0.58rem',
+                                fontWeight: 700,
+                                padding: '2px 6px',
+                                borderRadius: 4,
+                                background:
+                                  primary.hourContext.extremeAgeBucket === 'fresh'
+                                    ? 'rgba(245,158,11,0.16)'
+                                    : primary.hourContext.extremeAgeBucket === 'old'
+                                      ? 'rgba(34,197,94,0.16)'
+                                      : 'rgba(148,163,184,0.16)',
+                                color:
+                                  primary.hourContext.extremeAgeBucket === 'fresh'
+                                    ? '#fbbf24'
+                                    : primary.hourContext.extremeAgeBucket === 'old'
+                                      ? '#4ade80'
+                                      : '#cbd5e1',
+                              }}
+                            >
+                              {primary.hourContext.extremeAgeLabel} {primary.mode === 'similarHighs' ? 'HIGH' : 'LOW'}
+                            </span>
+                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6rem', color: 'var(--text-secondary)' }}>
+                              {formatFractionalUtcHourWithPkt(primary.hourContext.extremeFormedHourUtc)} · {primary.hourContext.extremeAgeHours.toFixed(1)}h ago
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => updateConfig({ filterHourOfExtreme: !config.filterHourOfExtreme })}
+                            title="Only compare against past days whose high/low formed around the same time of day (±2h)"
+                            style={{
+                              fontFamily: 'var(--font-mono)',
+                              fontSize: '0.58rem',
+                              fontWeight: config.filterHourOfExtreme ? 700 : 500,
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                              cursor: 'pointer',
+                              border: config.filterHourOfExtreme ? '1px solid #38bdf8' : '1px solid var(--border)',
+                              background: config.filterHourOfExtreme ? 'rgba(56,189,248,0.16)' : '#111118',
+                              color: config.filterHourOfExtreme ? '#38bdf8' : 'var(--text-muted)',
+                            }}
+                          >
+                            Match timing: {config.filterHourOfExtreme ? 'ON' : 'OFF'}
+                          </button>
+                        </div>
+
+                        {primary.hourContext.sameAgeKeptPct !== null && (
+                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.58rem', color: 'var(--text-muted)' }}>
+                            Past {primary.hourContext.extremeAgeLabel.toLowerCase()} {primary.mode === 'similarHighs' ? 'highs' : 'lows'} at this hour held{' '}
+                            <span style={{ color: '#e5e7eb', fontWeight: 700 }}>
+                              {primary.hourContext.sameAgeKeptPct.toFixed(0)}%
+                            </span>{' '}
+                            ({primary.hourContext.sameAgeSampleSize} days)
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                   {/* Sample Size Warning (< 30 days) */}
                   {primary.isSmallSample && (

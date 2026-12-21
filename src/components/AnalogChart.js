@@ -80,6 +80,7 @@ function buildMedianPolyline(points, ts, series, anchorSec) {
 export default function AnalogChart({
   sessions,
   analysis,
+  outcomeSide = null,
   outcomeFilter,
   isLiveMode,
   completedUtcHours,
@@ -136,9 +137,13 @@ export default function AnalogChart({
     const anchorS = openS + compareAtHour * 3600;
     const closeS = openS + 24 * 3600;
 
-    const filtered = primary.matches.filter((m) =>
-      outcomeFilter === 'all' ? true : m.outcome === outcomeFilter
-    );
+    const activeSide = outcomeSide || (primary.mode === 'similarHighs' ? 'high' : 'low');
+    const isMatchSide = (m) => {
+      if (outcomeFilter === 'all') return true;
+      const broke = activeSide === 'high' ? m.didTakeOutHigh : m.didTakeOutLow;
+      return outcomeFilter === 'tookOut' ? broke : !broke;
+    };
+    const filtered = primary.matches.filter(isMatchSide);
 
     let selected = [];
     if (pathViewMode === 'top10') {
@@ -175,7 +180,7 @@ export default function AnalogChart({
       markerLabel: mLabel,
       markerSub: mSub,
     };
-  }, [analysis, sessions, outcomeFilter, pathViewMode]);
+  }, [analysis, sessions, outcomeSide, outcomeFilter, pathViewMode]);
 
   const recomputeOverlay = useCallback(() => {
     const chart = chartRef.current;
@@ -228,22 +233,27 @@ export default function AnalogChart({
     const showBands = pathViewMode === 'bands';
     const { primary } = analysis;
 
+    const activeSide = outcomeSide || (primary.mode === 'similarHighs' ? 'high' : 'low');
+    const sideBreakdown = primary.crossOutcomes?.[activeSide];
+    const tookOutBands = sideBreakdown?.tookOut?.bands || primary.tookOutBands;
+    const keptBands = sideBreakdown?.kept?.bands || primary.keptBands;
+
     const groups = [];
-    if ((outcomeFilter === 'all' || outcomeFilter === 'tookOut') && primary.tookOutBands) {
+    if ((outcomeFilter === 'all' || outcomeFilter === 'tookOut') && tookOutBands) {
       groups.push({
         key: 'tookOut',
-        label: 'If it breaks',
-        bands: primary.tookOutBands,
+        label: activeSide === 'high' ? 'Broke high' : 'Broke low',
+        bands: tookOutBands,
         stroke: '#4ade80',
         fillOuter: 'rgba(34, 197, 94, 0.08)',
         fillInner: 'rgba(34, 197, 94, 0.22)',
       });
     }
-    if ((outcomeFilter === 'all' || outcomeFilter === 'kept') && primary.keptBands) {
+    if ((outcomeFilter === 'all' || outcomeFilter === 'kept') && keptBands) {
       groups.push({
         key: 'kept',
-        label: 'If it holds',
-        bands: primary.keptBands,
+        label: activeSide === 'high' ? 'Kept high' : 'Kept low',
+        bands: keptBands,
         stroke: '#f87171',
         fillOuter: 'rgba(239, 68, 68, 0.08)',
         fillInner: 'rgba(239, 68, 68, 0.22)',
@@ -345,7 +355,7 @@ export default function AnalogChart({
     }
 
     setOverlay({ markers, labels, bandShapes, highlightLine, width, height });
-  }, [analysis, openSec, anchorSec, closeSec, markerLabel, markerSub, outcomeFilter, pathViewMode, highlightedDate]);
+  }, [analysis, openSec, anchorSec, closeSec, markerLabel, markerSub, outcomeSide, outcomeFilter, pathViewMode, highlightedDate]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -402,13 +412,53 @@ export default function AnalogChart({
 
     const { primary, targetSnapshot } = analysis;
     const isHigh = primary.mode === 'similarHighs';
+    const activeSide = outcomeSide || (isHigh ? 'high' : 'low');
+    const sideBreakdown = primary.crossOutcomes?.[activeSide];
+    const isCrossView = activeSide !== (isHigh ? 'high' : 'low');
+    const activeCondGroup =
+      outcomeFilter === 'tookOut'
+        ? sideBreakdown?.tookOut
+        : outcomeFilter === 'kept'
+          ? sideBreakdown?.kept
+          : null;
+
+    // Choose Jip-style 80/50/20 target ladder when a specific outcome group is selected
+    let ladderTargets = [];
+    let ladderLabelPrefix = '';
+    let ladderIsBull = true;
+    if (activeCondGroup && activeCondGroup.count > 0) {
+      if (activeSide === 'low' && outcomeFilter === 'kept') {
+        ladderTargets = activeCondGroup.highTargets || [];
+        ladderLabelPrefix = 'High Target';
+        ladderIsBull = true;
+      } else if (activeSide === 'low' && outcomeFilter === 'tookOut') {
+        ladderTargets = activeCondGroup.lowTargets || [];
+        ladderLabelPrefix = 'Low Target';
+        ladderIsBull = false;
+      } else if (activeSide === 'high' && outcomeFilter === 'tookOut') {
+        ladderTargets = activeCondGroup.highTargets || [];
+        ladderLabelPrefix = 'High Target';
+        ladderIsBull = true;
+      } else if (activeSide === 'high' && outcomeFilter === 'kept') {
+        ladderTargets = activeCondGroup.lowTargets || [];
+        ladderLabelPrefix = 'Low Target';
+        ladderIsBull = false;
+      }
+    }
+
     const extremePrice = isHigh ? targetSnapshot.highSoFar : targetSnapshot.lowSoFar;
 
-    // Collect every key target price so vertical auto-scale ALWAYS includes 25%/50%/75% targets & KEY level
+    // Collect every key target price so vertical auto-scale ALWAYS includes active targets & KEY level
     const targetPrices = [extremePrice];
     if (primary.keyLevel?.price) targetPrices.push(primary.keyLevel.price);
-    for (const lvl of primary.breakout.extensionLevels) {
-      if (Number.isFinite(lvl.price)) targetPrices.push(lvl.price);
+    if (ladderTargets.length > 0) {
+      for (const t of ladderTargets) {
+        if (Number.isFinite(t.price)) targetPrices.push(t.price);
+      }
+    } else {
+      for (const lvl of primary.breakout.extensionLevels) {
+        if (Number.isFinite(lvl.price)) targetPrices.push(lvl.price);
+      }
     }
     const minTargetPrice = Math.min(...targetPrices);
     const maxTargetPrice = Math.max(...targetPrices);
@@ -474,19 +524,34 @@ export default function AnalogChart({
       });
     }
 
-    // Show 25% / 50% / 75% target lines (always visible inside vertical scale!)
-    primary.breakout.extensionLevels.forEach((lvl) => {
-      candleSeries.createPriceLine({
-        price: lvl.price,
-        color: isHigh
-          ? lvl.percentile === 50 ? '#22c55e' : 'rgba(34,197,94,0.6)'
-          : lvl.percentile === 50 ? '#ef4444' : 'rgba(239,68,68,0.6)',
-        lineWidth: lvl.percentile === 50 ? 2 : 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: `${lvl.percentile}% hit`,
+    // Show 80/50/20 Target Ladder when a specific group is selected, otherwise default breakout 25/50/75% targets
+    if (ladderTargets.length > 0) {
+      ladderTargets.forEach((t) => {
+        const strongColor = ladderIsBull ? '#22c55e' : '#ef4444';
+        const softColor = ladderIsBull ? 'rgba(34,197,94,0.58)' : 'rgba(239,68,68,0.58)';
+        candleSeries.createPriceLine({
+          price: t.price,
+          color: t.hitPct === 50 ? strongColor : softColor,
+          lineWidth: t.hitPct === 50 ? 2 : 1,
+          lineStyle: t.hitPct === 50 ? LineStyle.Dashed : LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: `${t.hitPct}% ${ladderLabelPrefix}`,
+        });
       });
-    });
+    } else if (!isCrossView) {
+      primary.breakout.extensionLevels.forEach((lvl) => {
+        candleSeries.createPriceLine({
+          price: lvl.price,
+          color: isHigh
+            ? lvl.percentile === 50 ? '#22c55e' : 'rgba(34,197,94,0.6)'
+            : lvl.percentile === 50 ? '#ef4444' : 'rgba(239,68,68,0.6)',
+          lineWidth: lvl.percentile === 50 ? 2 : 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: `${lvl.percentile}% hit`,
+        });
+      });
+    }
 
     // Individual analog lines ONLY in 'top10' or 'all' mode (keeps 'bands' ultra-clean!)
     const seriesToMatch = new Map();
@@ -617,7 +682,7 @@ export default function AnalogChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeFilter, pathViewMode, fitVersion, recomputeOverlay]);
+  }, [analysis, candleData, visibleMatches, openSec, anchorSec, closeSec, outcomeSide, outcomeFilter, pathViewMode, fitVersion, recomputeOverlay]);
 
   const hours = Array.from({ length: 23 }, (_, i) => i + 1);
   const activeHour = analysis?.compareAtHour ?? 8;
@@ -651,11 +716,11 @@ export default function AnalogChart({
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             <span style={{ width: 10, height: 3, background: '#22c55e', borderRadius: 1, display: 'inline-block' }} />
-            Took out ({analysis?.primary?.tookOut?.count ?? 0})
+            {(analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.tookOutLabel) || 'Took out'} ({analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.tookOut?.count ?? analysis?.primary?.tookOut?.count ?? 0})
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             <span style={{ width: 10, height: 3, background: '#ef4444', borderRadius: 1, display: 'inline-block' }} />
-            Kept ({analysis?.primary?.kept?.count ?? 0})
+            {(analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.keptLabel) || 'Kept'} ({analysis?.primary?.crossOutcomes?.[outcomeSide || (analysis?.primary?.mode === 'similarHighs' ? 'high' : 'low')]?.kept?.count ?? analysis?.primary?.kept?.count ?? 0})
           </span>
           {analysis?.primary?.keyLevel && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#f59e0b' }}>

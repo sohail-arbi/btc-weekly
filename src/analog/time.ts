@@ -34,6 +34,17 @@ export function formatUtcHourWithPkt(hour: number): string {
   return `${formatUtcHour(hour)} UTC (${utcHourToPkt(hour)} PKT)`;
 }
 
+/** Formats fractional UTC hour (e.g. 4.25 -> "04:15 UTC / 09:15 PKT") */
+export function formatFractionalUtcHourWithPkt(hourFloat: number): string {
+  const totalMin = ((Math.round(hourFloat * 60) % 1440) + 1440) % 1440;
+  const uh = Math.floor(totalMin / 60);
+  const um = totalMin % 60;
+  const pktMin = (totalMin + PKT_OFFSET_HOURS * 60) % 1440;
+  const ph = Math.floor(pktMin / 60);
+  const pm = pktMin % 60;
+  return `${String(uh).padStart(2, '0')}:${String(um).padStart(2, '0')} UTC / ${String(ph).padStart(2, '0')}:${String(pm).padStart(2, '0')} PKT`;
+}
+
 /** Formats a UTC ms timestamp as "YYYY-MM-DD HH:MM UTC (HH:MM PKT)" */
 export function formatTimestampUtcPkt(ms: number | null | undefined): string {
   if (!ms) return '--';
