@@ -59,3 +59,9 @@
   .bias-record .wk-table th, .bias-record .wk-table td { padding: 8px 5px; font-size: 0.72rem; }
   .bias-record .wk-table th { white-space: normal; vertical-align: bottom; }
 }
+.wk-table td:first-child button { display: block; width: 100%; padding: 8px 0; margin: -8px 0; text-align: left; }
+@media (max-width: 700px) {
+  .wk-table th, .wk-table td { padding: 10px 5px; font-size: 0.72rem; }
+  .wk-table th { white-space: normal; vertical-align: bottom; }
+  .wk-table td:first-child button { padding: 12px 0; margin: -10px 0; }
+}

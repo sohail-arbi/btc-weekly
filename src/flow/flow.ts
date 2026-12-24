@@ -49,9 +49,9 @@ export interface FlowSeries {
   oiSources: string[];
 }
 
-/** The current UTC day, from 00:00 until now */
-export function todayRange(nowMs: number): { from: number; to: number } {
-  return { from: Math.floor(nowMs / DAY_MS) * DAY_MS, to: nowMs };
+/** From yesterday 00:00 UTC until now, as one stretch, so CVD never restarts at midnight */
+export function chartRange(nowMs: number): { from: number; to: number } {
+  return { from: (Math.floor(nowMs / DAY_MS) - 1) * DAY_MS, to: nowMs };
 }
 
 export function hoursIn(from: number, to: number): number[] {

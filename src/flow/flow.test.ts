@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOUR_MS, TIMEFRAMES, buildSeries, parseBinanceKlines, todayRange } from './flow.ts';
+import { HOUR_MS, TIMEFRAMES, buildSeries, parseBinanceKlines, chartRange } from './flow.ts';
 import type { SpotHour } from './flow.ts';
 
 const STEP_MS = TIMEFRAMES['5m'];
@@ -52,9 +52,9 @@ test('without Binance the price comes from Coinbase', () => {
   assert.equal(s.points[5].perpCvd, null);
 });
 
-test('today runs from 00:00 UTC until now', () => {
+test('the chart runs from yesterday 00:00 UTC until now', () => {
   const now = FROM + 90 * 60000;
-  assert.deepEqual(todayRange(now), { from: FROM, to: now });
+  assert.deepEqual(chartRange(now), { from: FROM - 24 * HOUR_MS, to: now });
 });
 
 test('every timeframe ends at the same Coinbase total', () => {
@@ -66,4 +66,12 @@ test('every timeframe ends at the same Coinbase total', () => {
     assert.equal(s.points[0].oi, 1000);
     assert.ok(s.points.every((p) => p.oi !== null), tf);
   }
+});
+
+test('CVD carries on through midnight', () => {
+  const midnight = FROM + HOUR_MS;
+  const s = buildSeries(FROM, TO, perp, {}, spotBars, [0, 1, 2].map(spotHour));
+  const i = s.points.findIndex((p) => p.time === midnight);
+  assert.equal(s.points[i].perpCvd! - s.points[i - 1].perpCvd!, 1);
+  assert.equal(s.points[i].binanceSpotCvd! - s.points[i - 1].binanceSpotCvd!, -1);
 });

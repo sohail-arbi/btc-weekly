@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { TIMEFRAMES, buildSeries, hoursIn, todayRange } from '@/flow/flow';
+import { TIMEFRAMES, buildSeries, hoursIn, chartRange } from '@/flow/flow';
 import { fetchBinanceOi, fetchBybitOi, fetchBinanceSpotBars, fetchPerpBars, fetchSpotHour, readSpotCache } from '@/flow/sources';
 import FlowChart, { fmtFlowPrice } from '@/components/FlowChart';
 import SiteHeader from '@/components/SiteHeader';
@@ -47,7 +47,7 @@ function useFlowData(coin, tf) {
     const spotDone = new Set();
 
     const cycle = async (first) => {
-      const range = todayRange(Date.now());
+      const range = chartRange(Date.now());
       const hours = hoursIn(range.from, range.to);
       if (first) {
         const cached = {};
@@ -178,7 +178,7 @@ export default function OrderFlow() {
             )}
             {data && spotHours < totalHours && status('spot') !== 'error' && (
               <p className="wk-note" role="status">
-                Loading Coinbase spot, {spotHours} of {totalHours} hours. It is counted from every trade, so the first load of the day takes a few minutes.
+                Loading Coinbase spot, {spotHours} of {totalHours} hours. It is counted from every trade, so the first load takes a few minutes. The line grows back in time as hours arrive.
               </p>
             )}
             {failed.length > 0 && (
@@ -188,7 +188,7 @@ export default function OrderFlow() {
               </p>
             )}
             <p className="wk-note">
-              Today from 00:00 UTC (05:00 PKT). Times are UTC, amounts in {coin.unit}. Drag to highlight part of the chart, click to clear.
+              Yesterday and today in one line. A new day starts at 00:00 UTC (05:00 PKT). Times are UTC, amounts in {coin.unit}. Drag to highlight part of the chart, click to clear.
               {tf === '1m' ? ' Exchanges publish open interest every 5 minutes, so that line moves in steps.' : ''}
             </p>
           </section>

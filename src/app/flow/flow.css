@@ -17,7 +17,12 @@
 .flow-end.spot { fill: var(--text-secondary); }
 .flow-end.coinbase { fill: var(--gold); }
 .flow-tip { position: absolute; top: 30px; pointer-events: none; display: grid; gap: 3px; padding: 9px 11px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--border-bright); font-size: 0.75rem; color: var(--text-secondary); z-index: 2; }
-.flow-tip span { display: flex; justify-content: space-between; gap: 16px; }
-.flow-tip strong, .flow-tip b { color: var(--text-primary); }
-.flow-tip b { font-family: var(--font-mono); }
+.flow-tip span, .flow-values span { display: flex; justify-content: space-between; gap: 16px; }
+.flow-tip strong, .flow-tip b, .flow-values strong, .flow-values b { color: var(--text-primary); }
+.flow-tip b, .flow-values b { font-family: var(--font-mono); }
 .wk-note .wk-link { padding: 0; font-size: inherit; }
+.flow-midnight { stroke: var(--border-bright); stroke-dasharray: 2 5; }
+.flow-day { fill: var(--text-primary); }
+.flow-tip { white-space: nowrap; }
+.flow-values { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; margin-bottom: 12px; font-size: 0.76rem; color: var(--text-secondary); }
+.flow-values strong { grid-column: 1 / -1; }

@@ -30,3 +30,7 @@
 .scan-bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
 .scan-bar b { position: absolute; left: calc(50% - 1px); top: -4px; bottom: -4px; width: 2px; background: var(--text-primary); }
 @media (max-width: 600px) { .scan-top { flex-direction: column; } }
+@media (max-width: 768px) {
+  .scan-price .analog-btn-toggle { min-height: 36px; padding: 6px 14px; }
+  .scan-card header a { padding: 8px 0 8px 16px; margin: -6px 0; }
+}
