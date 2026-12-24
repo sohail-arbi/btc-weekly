@@ -42,3 +42,20 @@
 .wk-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 80px 20px; text-align: center; color: var(--text-secondary); }
 .wk-select { display: flex; flex-direction: column; }
 .wk-select select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border-bright); background: var(--bg-card); color: var(--text-primary); font: inherit; font-size: 0.84rem; }
+.bias-wrap { margin-bottom: 16px; }
+.bias-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }
+.bias-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; }
+.bias-card h3 { margin: 0 0 6px; font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+.bias-card h3 small, .bias-card dd small { color: var(--text-secondary); font-weight: 400; }
+.bias-word { font-size: 1.7rem; line-height: 1.2; }
+.bias-card .wk-sub { margin: 4px 0 8px; }
+.bias-card .wk-record div { flex-wrap: wrap; gap: 2px 12px; }
+.bias-card dd { font-family: inherit; }
+.bias-wrong { margin: 10px 0 0; font-size: 0.84rem; color: var(--text-primary); }
+.bias-record { margin-top: 6px; }
+.bias-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 8px 24px; margin: 12px 0 18px; }
+@media (max-width: 700px) { .bias-grid { grid-template-columns: 1fr; } }
+@media (max-width: 700px) {
+  .bias-record .wk-table th, .bias-record .wk-table td { padding: 8px 5px; font-size: 0.72rem; }
+  .bias-record .wk-table th { white-space: normal; vertical-align: bottom; }
+}

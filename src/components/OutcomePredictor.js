@@ -15,6 +15,7 @@ import {
 } from '@/analog/outcomes';
 import { formatUtcHour, utcHourToPkt } from '@/analog/time';
 import SiteHeader from '@/components/SiteHeader';
+import BiasPanel from '@/components/BiasPanel';
 import OutcomeChart from '@/components/OutcomeChart';
 import { IconAlertTriangle, IconRefresh } from '@/components/Icons';
 
@@ -190,6 +191,9 @@ export default function OutcomePredictor() {
     <div className="app-shell">
       {header}
       <main className="main" style={{ flex: 1, padding: '20px 0 36px' }}>
+        <div className="container bias-wrap">
+          <BiasPanel dataset={dataset} periodId={periodId} />
+        </div>
         <div className="container analog-workspace">
           <div className="analog-chart-col">
             <section className="wk-card">
