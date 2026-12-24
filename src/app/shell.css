@@ -1,4 +1,4 @@
-/* Analog Day Explorer — Deep Slate Navy + Mobile-First Responsive Layout */
+/* Shared layout: page shell, tool navigation and two-column workspace */
 
 .app-shell {
   min-height: 100vh;
@@ -58,31 +58,6 @@
   gap: 12px;
 }
 
-.analog-chart-viewport {
-  position: relative;
-  width: 100%;
-  height: 480px;
-}
-
-.analog-scrubber-scroll {
-  width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-
-.analog-scrubber-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.analog-scrubber-grid {
-  display: grid;
-  grid-template-columns: repeat(23, minmax(18px, 1fr));
-  gap: 2px;
-  align-items: center;
-  min-width: 100%;
-}
-
 .analog-panel-col {
   min-width: 0;
   background: var(--bg-secondary);
@@ -93,29 +68,6 @@
   flex-direction: column;
   gap: 14px;
   box-shadow: var(--card-shadow);
-}
-
-.analog-outcome-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.analog-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.analog-chip {
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  color: var(--text-secondary);
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 8px;
-  white-space: nowrap;
 }
 
 .analog-btn-toggle {
@@ -145,59 +97,9 @@
   color: var(--text-primary);
 }
 
-.analog-histogram {
-  display: grid;
-  grid-template-columns: repeat(24, minmax(0, 1fr));
-  gap: 2px;
-  height: 68px;
-  align-items: end;
-  padding-top: 8px;
-}
-
-.analog-hist-bar {
-  width: 100%;
-  border-radius: 2px 2px 0 0;
-  min-height: 2px;
-  transition: height 0.2s ease;
-}
-
-.analog-snapshot-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-  gap: 8px;
-}
-
-.analog-card {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: var(--card-shadow);
-}
-
-.analog-surface-inner {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
 .analog-table-scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-}
-
-.analog-compare-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.analog-compare-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 
 /* Tablet & Mobile (<= 1080px) */
@@ -215,52 +117,19 @@
 
 /* Mobile Phones (<= 768px) */
 @media (max-width: 768px) {
-  .analog-chart-viewport {
-    height: 360px;
-  }
-  .analog-scrubber-grid {
-    grid-template-columns: repeat(23, 28px);
-    min-width: 660px;
-    padding-bottom: 2px;
-  }
-  .analog-snapshot-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .analog-btn-toggle {
     min-height: 40px;
     padding: 8px 12px;
     font-size: 0.74rem;
   }
-  .analog-compare-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .analog-compare-controls {
-    width: 100%;
-  }
-  .analog-compare-controls select {
-    flex: 1;
-    min-width: 0;
-    min-height: 42px;
-    font-size: 14px !important;
-  }
+
 }
 
 /* Small Phones (<= 480px) */
 @media (max-width: 480px) {
-  .analog-chart-viewport {
-    height: 325px;
-  }
   .analog-panel-col {
     padding: 12px;
     gap: 12px;
-  }
-  .analog-outcome-grid {
-    gap: 6px;
-  }
-  .analog-snapshot-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
   }
   .header-inner {
     gap: 8px;

@@ -1,5 +1,6 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import "./shell.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -12,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "Wolf Terminal — Analog Day Explorer & EMA×VWAP",
-  description: "BTC intraday Analog Day Explorer (up to 5y lookback) and EMA 200 × VWAP Coin Finder.",
+  title: "Wolf Terminal — BTC Daily & Weekly Predictor",
+  description: "See how similar past days and weeks finished, and find coins where EMA 200 meets VWAP.",
   icons: {
     icon: [
       { url: '/icon.svg', type: 'image/svg+xml' },
@@ -23,8 +24,8 @@ export const metadata = {
     apple: '/icon.svg',
   },
   openGraph: {
-    title: "Wolf Terminal — Analog Day Explorer & EMA×VWAP",
-    description: "BTC intraday Analog Day Explorer (up to 5y lookback) and EMA 200 × VWAP Coin Finder.",
+    title: "Wolf Terminal — BTC Daily & Weekly Predictor",
+    description: "See how similar past days and weeks finished, and find coins where EMA 200 meets VWAP.",
     type: "website",
   },
 };

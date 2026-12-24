@@ -1,12 +1,9 @@
-import type { ExchangeId } from './config.ts';
-import type { AnalogDataset, Candle, CandleTuple, UtcSession } from './types.ts';
+import type { AnalogDataset, Candle, CandleTuple, ExchangeId } from './types.ts';
 import { candlesToTuples, tuplesToCandles } from './types.ts';
 
 export const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 export const MAX_HISTORY_DAYS = 1827; // 5 years + leap-day buffer
-export const TWO_YEARS_DAYS = MAX_HISTORY_DAYS; // backwards-compat alias
-export const EXPECTED_CANDLES_PER_DAY = 96;
 /** The API returns at most 30 days of new candles, so an older local cache must be reloaded in full */
 export const MAX_INCREMENTAL_DAYS = 29;
 
@@ -24,25 +21,6 @@ interface StoredCacheRecord {
   updatedAt: number;
 }
 
-/** Formats UTC ms timestamp to YYYY-MM-DD strictly in UTC */
-export function toUtcDateKey(ms: number): string {
-  const d = new Date(ms);
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-/** Returns UTC midnight timestamp in ms for the given UTC timestamp */
-export function toUtcMidnightMs(ms: number): number {
-  return Math.floor(ms / ONE_DAY_MS) * ONE_DAY_MS;
-}
-
-/** Returns how many full UTC hours have completed in the session containing nowMs (0..23) */
-export function getCompletedUtcHours(nowMs: number = Date.now()): number {
-  return new Date(nowMs).getUTCHours();
-}
-
 /** Merges and deduplicates candles by UTC open timestamp, sorting ascending */
 export function mergeCandles(existing: Candle[], incoming: Candle[]): Candle[] {
   if (!incoming.length) return existing;
@@ -54,55 +32,6 @@ export function mergeCandles(existing: Candle[], incoming: Candle[]): Candle[] {
     map.set(incoming[i].time, incoming[i]);
   }
   return Array.from(map.values()).sort((a, b) => a.time - b.time);
-}
-
-/**
- * Groups 15m candles into 00:00–24:00 UTC sessions.
- * Pure & UTC-only — never touches local timezone.
- */
-export function groupCandlesIntoUtcSessions(candles: Candle[]): UtcSession[] {
-  if (!candles.length) return [];
-
-  const buckets = new Map<string, Candle[]>();
-  for (let i = 0; i < candles.length; i++) {
-    const c = candles[i];
-    if (!Number.isFinite(c.time) || !Number.isFinite(c.open) || c.open <= 0) continue;
-    const key = toUtcDateKey(c.time);
-    let arr = buckets.get(key);
-    if (!arr) {
-      arr = [];
-      buckets.set(key, arr);
-    }
-    arr.push(c);
-  }
-
-  const sessions: UtcSession[] = [];
-  const sortedDates = Array.from(buckets.keys()).sort();
-
-  for (const date of sortedDates) {
-    const list = buckets.get(date)!;
-    list.sort((a, b) => a.time - b.time);
-    const startMs = toUtcMidnightMs(list[0].time);
-    let high = -Infinity;
-    let low = Infinity;
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].high > high) high = list[i].high;
-      if (list[i].low < low) low = list[i].low;
-    }
-    sessions.push({
-      date,
-      startMs,
-      dayOfWeek: new Date(startMs).getUTCDay(),
-      open: list[0].open,
-      high,
-      low,
-      close: list[list.length - 1].close,
-      isComplete: list.length >= 92,
-      candles: list,
-    });
-  }
-
-  return sessions;
 }
 
 // ─── IndexedDB Client Cache ────────────────────────────────────────────────────
@@ -172,37 +101,10 @@ async function writeIdbCache(record: StoredCacheRecord): Promise<void> {
   });
 }
 
-export async function clearAnalogIdbCache(exchange?: ExchangeId, symbol?: string): Promise<void> {
-  const db = await openIdb();
-  if (!db) return;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_STORE);
-      if (exchange && symbol) {
-        store.delete(getCacheKey(exchange, symbol));
-      } else {
-        store.clear();
-      }
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-    } catch {
-      db.close();
-      resolve();
-    }
-  });
-}
-
 // ─── API Client Loader (Server Cache + IndexedDB Incremental Sync) ─────────────
 
 export interface LoadProgress {
-  stage: 'checking-cache' | 'fetching-history' | 'refreshing-live' | 'grouping' | 'done';
+  stage: 'checking-cache' | 'fetching-history' | 'refreshing-live' | 'done';
   message: string;
   candleCount?: number;
 }
@@ -328,28 +230,18 @@ export async function loadAnalogDataset(
   }
 
   onProgress?.({
-    stage: 'grouping',
-    message: `Grouping ${finalCandles.length.toLocaleString()} candles into UTC sessions...`,
-    candleCount: finalCandles.length,
-  });
-
-  const sessions = groupCandlesIntoUtcSessions(finalCandles);
-
-  onProgress?.({
     stage: 'done',
-    message: `Loaded ${finalCandles.length.toLocaleString()} candles across ${sessions.length} UTC days.`,
+    message: `Loaded ${finalCandles.length.toLocaleString()} candles.`,
     candleCount: finalCandles.length,
   });
 
   return {
     candles: finalCandles,
-    sessions,
     meta: {
       exchange,
       symbol,
       source: finalSource,
       candleCount: finalCandles.length,
-      sessionCount: sessions.length,
       firstCandleMs: finalCandles[0]?.time ?? null,
       lastCandleMs: finalCandles[finalCandles.length - 1]?.time ?? null,
       fetchedAtMs,
@@ -386,7 +278,6 @@ export async function refreshLatestCandles(
   const incoming = tuplesToCandles(json.candles);
   const cutoffMs = Date.now() - MAX_HISTORY_DAYS * ONE_DAY_MS;
   const merged = mergeCandles(currentDataset.candles, incoming).filter((c) => c.time >= cutoffMs);
-  const sessions = groupCandlesIntoUtcSessions(merged);
   const fetchedAtMs = json.fetchedAtMs || Date.now();
 
   void writeIdbCache({
@@ -401,12 +292,10 @@ export async function refreshLatestCandles(
 
   return {
     candles: merged,
-    sessions,
     meta: {
       ...currentDataset.meta,
       source: json.source || currentDataset.meta.source,
       candleCount: merged.length,
-      sessionCount: sessions.length,
       firstCandleMs: merged[0]?.time ?? null,
       lastCandleMs: merged[merged.length - 1]?.time ?? null,
       fetchedAtMs,

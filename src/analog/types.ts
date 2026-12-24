@@ -1,4 +1,4 @@
-import type { ExchangeId } from './config.ts';
+export type ExchangeId = 'binance' | 'bybit';
 
 /** 15m OHLCV candle with UTC open timestamp in milliseconds */
 export interface Candle {
@@ -14,30 +14,11 @@ export interface Candle {
 /** Compact tuple stored in server cache and IndexedDB to keep 2y (~70k candles) small & fast */
 export type CandleTuple = [time: number, open: number, high: number, low: number, close: number, volume: number];
 
-/** One UTC trading day (00:00–24:00 UTC) grouped from 15m candles */
-export interface UtcSession {
-  /** YYYY-MM-DD in UTC */
-  date: string;
-  /** UTC midnight open timestamp in ms */
-  startMs: number;
-  /** UTC day of week: 0 = Sun, 1 = Mon, ..., 6 = Sat */
-  dayOfWeek: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  /** True when the session has >= 92 of 96 expected 15m candles */
-  isComplete: boolean;
-  /** Candles sorted chronologically by UTC timestamp */
-  candles: Candle[];
-}
-
 export interface AnalogDatasetMeta {
   exchange: ExchangeId;
   symbol: string;
   source: string;
   candleCount: number;
-  sessionCount: number;
   firstCandleMs: number | null;
   lastCandleMs: number | null;
   fetchedAtMs: number;
@@ -47,7 +28,6 @@ export interface AnalogDatasetMeta {
 
 export interface AnalogDataset {
   candles: Candle[];
-  sessions: UtcSession[];
   meta: AnalogDatasetMeta;
 }
 

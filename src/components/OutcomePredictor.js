@@ -125,7 +125,7 @@ export default function OutcomePredictor() {
   };
 
   const header = (
-    <SiteHeader active="/predictor">
+    <SiteHeader active="/">
       {dataset && <div className="btc-price-header">${formatPrice(dataset.candles[dataset.candles.length - 1].close)}</div>}
       <button className="live-badge-btn" onClick={() => void refresh()} disabled={!dataset || refreshing} title="Refresh prices" aria-label="Refresh prices">
         <span className="live-dot" />
