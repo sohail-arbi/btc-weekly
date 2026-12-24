@@ -1,0 +1,229 @@
+export const STEP_MS = 300000;
+export const HOUR_MS = 3600000;
+const DAY_MS = 24 * HOUR_MS;
+
+export type RangeId = 'last24' | 'today' | 'yesterday';
+
+export interface PerpBar {
+  time: number;
+  close: number;
+  /** Market buys minus market sells, in coins */
+  delta: number;
+  volume: number;
+}
+
+export interface PricePoint {
+  time: number;
+  close: number;
+}
+
+export interface OiPoint {
+  time: number;
+  oi: number;
+}
+
+export interface SpotHour {
+  start: number;
+  delta: number[];
+  volume: number[];
+  close: (number | null)[];
+  complete: boolean;
+}
+
+export interface FlowPoint {
+  time: number;
+  price: number | null;
+  perpCvd: number | null;
+  spotCvd: number | null;
+  oi: number | null;
+  perpVolume: number;
+  spotVolume: number;
+}
+
+export interface FlowSeries {
+  points: FlowPoint[];
+  priceSource: 'Binance perp' | 'Coinbase spot' | null;
+  oiSources: string[];
+}
+
+export interface WindowStats {
+  pricePct: number;
+  perpDelta: number | null;
+  spotDelta: number | null;
+  /** Net buying as % of everything traded in the window */
+  perpShare: number | null;
+  spotShare: number | null;
+  oiChange: number | null;
+  oiPct: number | null;
+}
+
+export function rangeFor(id: RangeId, nowMs: number): { from: number; to: number } {
+  const today = Math.floor(nowMs / DAY_MS) * DAY_MS;
+  if (id === 'today') return { from: today, to: nowMs };
+  if (id === 'yesterday') return { from: today - DAY_MS, to: today };
+  // Start on a full hour, because spot flow is loaded hour by hour
+  return { from: Math.floor(nowMs / HOUR_MS) * HOUR_MS - 23 * HOUR_MS, to: nowMs };
+}
+
+export function hoursIn(from: number, to: number): number[] {
+  const out: number[] = [];
+  for (let t = Math.floor(from / HOUR_MS) * HOUR_MS; t < to; t += HOUR_MS) out.push(t);
+  return out;
+}
+
+/** Binance futures candles: index 5 is total volume, index 9 is volume bought at market */
+export function parseBinanceKlines(rows: unknown[][]): PerpBar[] {
+  return rows.map((k) => ({ time: Number(k[0]), close: Number(k[4]), delta: 2 * Number(k[9]) - Number(k[5]), volume: Number(k[5]) }));
+}
+
+export function parseBinanceOi(rows: { timestamp: number; sumOpenInterest: string }[]): OiPoint[] {
+  return rows.map((r) => ({ time: Number(r.timestamp), oi: Number(r.sumOpenInterest) }));
+}
+
+export function parseBybitOi(rows: { timestamp: string; openInterest: string }[]): OiPoint[] {
+  return rows.map((r) => ({ time: Number(r.timestamp), oi: Number(r.openInterest) }));
+}
+
+/** Value at each step; a missed reading is carried forward for up to 15 minutes */
+function alignOi(points: OiPoint[], times: number[]): (number | null)[] {
+  const byStep = new Map(points.map((p) => [Math.floor(p.time / STEP_MS) * STEP_MS, p.oi]));
+  return times.map((t) => {
+    for (let back = 0; back <= 3; back++) {
+      const v = byStep.get(t - back * STEP_MS);
+      if (v !== undefined) return v;
+    }
+    return null;
+  });
+}
+
+export function buildSeries(
+  from: number,
+  to: number,
+  perp: PerpBar[] | null,
+  oi: Record<string, OiPoint[] | null>,
+  spot: SpotHour[],
+  fallbackPrice: PricePoint[] | null = null
+): FlowSeries {
+  const times: number[] = [];
+  for (let t = Math.ceil(from / STEP_MS) * STEP_MS; t < to; t += STEP_MS) times.push(t);
+  const perpBy = new Map((perp ?? []).map((b) => [b.time, b]));
+  const fallbackBy = new Map((fallbackPrice ?? []).map((p) => [p.time, p.close]));
+  const spotBy = new Map(spot.map((h) => [h.start, h]));
+
+  // Only add exchanges together where every one of them has a value, so a gap never looks like an OI drop
+  const oiSources = Object.keys(oi).filter((k) => oi[k]?.length);
+  const aligned = oiSources.map((k) => alignOi(oi[k]!, times));
+
+  // While spot hours are still loading, use only the unbroken stretch up to the latest one
+  let spotFrom = Infinity;
+  for (const h of hoursIn(from, to).reverse()) {
+    if (!spotBy.has(h)) break;
+    spotFrom = h;
+  }
+
+  let perpSum = 0;
+  let spotSum = 0;
+  const hasPerp = perpBy.size > 0;
+  const points = times.map((time, i): FlowPoint => {
+    const bar = perpBy.get(time);
+    if (bar) perpSum += bar.delta;
+    const hour = spotBy.get(Math.floor(time / HOUR_MS) * HOUR_MS);
+    const slot = Math.floor((time % HOUR_MS) / STEP_MS);
+    const spotOn = time >= spotFrom && hour !== undefined;
+    if (spotOn) spotSum += hour.delta[slot];
+    const values = aligned.map((a) => a[i]);
+    return {
+      time,
+      price: hasPerp ? (bar?.close ?? null) : (fallbackBy.get(time) ?? hour?.close[slot] ?? null),
+      perpCvd: bar ? perpSum : null,
+      spotCvd: spotOn ? spotSum : null,
+      oi: values.length && values.every((v) => v !== null) ? (values as number[]).reduce((a, b) => a + b, 0) : null,
+      perpVolume: bar?.volume ?? 0,
+      spotVolume: spotOn ? hour.volume[slot] : 0,
+    };
+  });
+  return {
+    points,
+    priceSource: hasPerp ? 'Binance perp' : spot.length || fallbackBy.size ? 'Coinbase spot' : null,
+    oiSources,
+  };
+}
+
+function change(points: FlowPoint[], key: 'price' | 'perpCvd' | 'spotCvd' | 'oi'): [number, number] | null {
+  const first = points[0]?.[key];
+  let last: number | null = null;
+  for (const p of points) if (p[key] !== null) last = p[key];
+  return first === null || first === undefined || last === null ? null : [first, last];
+}
+
+/** Change between two points of the chart (inclusive indexes) */
+export function windowStats(points: FlowPoint[], a: number, b: number): WindowStats | null {
+  const w = points.slice(Math.min(a, b), Math.max(a, b) + 1);
+  const price = change(w, 'price');
+  if (!price || w.length < 2) return null;
+  const perp = change(w, 'perpCvd');
+  const spot = change(w, 'spotCvd');
+  const oi = change(w, 'oi');
+  const share = (moved: [number, number] | null, key: 'perpVolume' | 'spotVolume') => {
+    // The first point is the starting level, so its own volume is not part of the change
+    const total = w.slice(1).reduce((sum, p) => sum + p[key], 0);
+    return moved && total > 0 ? ((moved[1] - moved[0]) / total) * 100 : null;
+  };
+  return {
+    pricePct: (price[1] / price[0] - 1) * 100,
+    perpDelta: perp && perp[1] - perp[0],
+    spotDelta: spot && spot[1] - spot[0],
+    perpShare: share(perp, 'perpVolume'),
+    spotShare: share(spot, 'spotVolume'),
+    oiChange: oi && oi[1] - oi[0],
+    oiPct: oi && (oi[1] / oi[0] - 1) * 100,
+  };
+}
+
+/** Moves smaller than this are called flat */
+const FLAT_PRICE_PCT = 0.3;
+const FLAT_OI_PCT = 0.5;
+/** Net flow below this % of volume is too balanced to call */
+const FLAT_FLOW_PCT = 2;
+
+/** Describes what happened in the window. It explains the move, it does not predict the next one. */
+export function readWindow(s: WindowStats): { title: string; lines: string[] } {
+  const dir = Math.abs(s.pricePct) < FLAT_PRICE_PCT ? 'flat' : s.pricePct > 0 ? 'up' : 'down';
+  const oi = s.oiPct === null ? null : Math.abs(s.oiPct) < FLAT_OI_PCT ? 'flat' : s.oiPct > 0 ? 'up' : 'down';
+  const lines: string[] = [];
+  let title = dir === 'flat' ? 'Price went nowhere' : `Price moved ${dir}`;
+
+  if (oi === null) lines.push('No open interest for this window, so it is not possible to say if positions were opened or closed.');
+  else if (dir === 'up' && oi === 'down') {
+    title = 'Looks like short covering';
+    lines.push('Price rose while open interest fell. Positions were being closed, which fits shorts buying back.');
+  } else if (dir === 'up' && oi === 'up') {
+    title = 'New positions on the way up';
+    lines.push('Price and open interest rose together, so new positions were opened during the move.');
+  } else if (dir === 'down' && oi === 'up') {
+    title = 'New positions on the way down';
+    lines.push('Price fell while open interest rose. New positions were opened, which fits fresh shorts or longs buying the dip.');
+  } else if (dir === 'down' && oi === 'down') {
+    title = 'Looks like longs closing';
+    lines.push('Price and open interest fell together. Positions were being closed, which fits longs selling or being liquidated.');
+  } else if (dir === 'flat' && oi === 'up') {
+    title = 'Positions building, price flat';
+    lines.push('Open interest rose without a price move, so both sides are adding.');
+  } else if (oi === 'flat') lines.push('Open interest barely changed, so few positions were opened or closed overall.');
+  else lines.push('Open interest fell without a price move, so both sides are closing.');
+
+  const side = (share: number | null) =>
+    share === null ? null : Math.abs(share) < FLAT_FLOW_PCT ? 'balanced' : share > 0 ? 'buying' : 'selling';
+  const perp = side(s.perpShare);
+  const spot = side(s.spotShare);
+  if (dir !== 'flat' && perp && spot) {
+    const act = dir === 'up' ? 'buying' : 'selling';
+    const against = dir === 'up' ? 'selling' : 'buying';
+    if (perp === act && spot === act) lines.push(`Perps and Coinbase spot were both net ${act}, so spot confirmed the move.`);
+    else if (perp === act && spot === 'balanced') lines.push(`Perps did the ${act}. Coinbase spot was balanced, so this was a perp-led move.`);
+    else if (perp === act) lines.push(`Perps did the ${act} while Coinbase spot was net ${against}, so spot did not confirm the move.`);
+    else if (spot === act) lines.push(`Coinbase spot did the ${act}, while perps were ${perp === 'balanced' ? 'balanced' : `net ${against}`}.`);
+    else lines.push(`Neither side was clearly ${act} at market, so the move did not come from aggressive orders on these two venues.`);
+  }
+  return { title, lines };
+}

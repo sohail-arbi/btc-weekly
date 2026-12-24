@@ -1,8 +1,9 @@
 # Wolf Terminal
 
-Two crypto analysis tools built with Next.js.
+Three crypto analysis tools built with Next.js.
 
 - **Daily & Weekly Predictor** (`/`): finds past days or weeks whose low or high formed at a similar price and time, and shows how often it held and how they finished. Drag the box on the chart to change the match.
+- **Order Flow** (`/flow`): price, perp and spot CVD, and open interest. Perps come from Binance (called from the browser), open interest from Binance and Bybit, spot from Coinbase trades.
 - **EMA × VWAP Coin Finder** (`/ema-vwap`): scans about 75 coins and 200 forex/metal pairs on 4H and 1D for the EMA 200 lining up with weekly, monthly, quarterly or yearly VWAP.
 
 ## Run it
@@ -23,6 +24,7 @@ The first load downloads 5 years of candles and caches them in `.analog-cache/` 
 | `src/analog/outcomes.ts` | Daily and weekly matching, written read, accuracy test |
 | `src/analog/bias.ts` | Bias rules and past record |
 | `src/analog/dataLoader.ts` | Browser cache and live refresh |
+| `src/flow/` | Order flow maths and exchange requests |
 | `src/lib/confluenceEngine.js` | EMA/VWAP maths and scanner |
 | `src/app/api/` | Candle and scanner endpoints |
 | `src/components/` | Screens and chart |

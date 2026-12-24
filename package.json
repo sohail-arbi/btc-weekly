@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test src/analog/outcomes.test.ts src/analog/bias.test.ts src/lib/confluenceEngine.test.mjs"
+    "test": "node --test src/analog/outcomes.test.ts src/analog/bias.test.ts src/flow/flow.test.ts src/lib/confluenceEngine.test.mjs"
   },
   "dependencies": {
     "next": "16.5.3",

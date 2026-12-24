@@ -1,0 +1,24 @@
+.flow-chart { position: relative; width: 100%; min-width: 0; }
+.flow-chart svg { display: block; cursor: crosshair; font-family: var(--font-mono); user-select: none; }
+.flow-title { fill: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.flow-window { fill: rgba(148, 163, 184, 0.09); }
+.flow-zero { stroke: var(--border-subtle); }
+.flow-cross { stroke: var(--border-bright); stroke-dasharray: 3 3; }
+.flow-line polyline { fill: none; stroke-linejoin: round; }
+.flow-line .dim { stroke-width: 1.4; opacity: 0.42; }
+.flow-line .lit { stroke-width: 2.4; }
+.flow-line.main polyline { stroke: var(--text-primary); }
+.flow-line.spot polyline { stroke: var(--gold); stroke-dasharray: 6 4; }
+.flow-dot { stroke: var(--bg-secondary); stroke-width: 1.5; fill: var(--text-primary); }
+.flow-dot.spot { fill: var(--gold); }
+.flow-end { font-size: 11px; fill: var(--text-primary); }
+.flow-end.spot { fill: var(--gold); }
+.flow-tip { position: absolute; top: 30px; pointer-events: none; display: grid; gap: 3px; padding: 9px 11px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--border-bright); font-size: 0.75rem; color: var(--text-secondary); z-index: 2; }
+.flow-tip span { display: flex; justify-content: space-between; gap: 16px; }
+.flow-tip strong, .flow-tip b { color: var(--text-primary); }
+.flow-tip b { font-family: var(--font-mono); }
+.flow-sources { list-style: none; margin: 0; padding: 0; font-size: 0.82rem; }
+.flow-sources li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); color: var(--text-secondary); }
+.flow-sources .ok { color: var(--bullish); }
+.flow-sources .error { color: var(--bearish); }
+.flow-sources .loading { color: var(--gold); }
