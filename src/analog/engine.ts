@@ -117,6 +117,8 @@ export interface KeyLevelResult {
   retracePct: number;
   price: number;
   sampleCount: number;
+  /** % of matched days reaching this price after hour N that went on to break the extreme */
+  breakPctIfReached: number;
 }
 
 export interface BreakoutStats {
@@ -199,7 +201,12 @@ export interface CalibrationResult {
   keyHoldTotal: number;
   keyHoldRatePct: number | null;
   brierScore: number;
-  calibrationLabel: 'Well calibrated' | 'Moderate' | 'Noisy';
+  /** Same scores for a plain guess: the usual hold rate at this hour, ignoring today's price action */
+  baselineHitRatePct: number;
+  baselineBrierScore: number;
+  /** Brier improvement over the plain guess in % (0 = no better, negative = worse) */
+  skillPct: number;
+  calibrationLabel: 'Better than baseline' | 'Slightly better' | 'No better than baseline';
   recentDays: CalibrationDayResult[];
 }
 
@@ -718,10 +725,10 @@ function buildPlanSentences(
     const pStr = formatPricePlain(keyLevel.price);
     if (isHigh) {
       sentences.push(`Below ${pStr}: today still matches kept-the-high days (${keptPct.toFixed(0)}% kept).`);
-      sentences.push(`Above ${pStr}: high likely goes (${tookOutPct.toFixed(0)}% broke out).`);
+      sentences.push(`If price reaches ${pStr}: the high broke on ${keyLevel.breakPctIfReached.toFixed(0)}% of days that got there.`);
     } else {
       sentences.push(`Above ${pStr}: today still matches kept-the-low days (${keptPct.toFixed(0)}% kept).`);
-      sentences.push(`Below ${pStr}: low likely goes (${tookOutPct.toFixed(0)}% broke down).`);
+      sentences.push(`If price reaches ${pStr}: the low broke on ${keyLevel.breakPctIfReached.toFixed(0)}% of days that got there.`);
     }
   } else {
     sentences.push(
@@ -829,6 +836,7 @@ export function runModeAnalysis(
   if (keptRetraces.length > 0) {
     const tailPct = Math.max(1, Math.min(50, 100 - config.keyLevelPercentile));
     const retracePct = percentile(keptRetraces, tailPct) ?? 0;
+    const keptReached = keptRetraces.filter((r) => r <= retracePct).length;
     const price = isHigh
       ? targetSnapshot.highSoFar * (1 - retracePct / 100)
       : targetSnapshot.lowSoFar * (1 + retracePct / 100);
@@ -838,6 +846,7 @@ export function runModeAnalysis(
       retracePct,
       price,
       sampleCount: keptRetraces.length,
+      breakPctIfReached: (tookOutDays.length / (tookOutDays.length + keptReached)) * 100,
     };
   }
 
@@ -1260,6 +1269,8 @@ export function runWalkForwardCalibration(
   let keyHoldCount = 0;
   let keyHoldTotal = 0;
   let brierSum = 0;
+  let baseHitCount = 0;
+  let baseBrierSum = 0;
   const dayResults: CalibrationDayResult[] = [];
 
   for (let i = 0; i < targets.length; i++) {
@@ -1281,6 +1292,9 @@ export function runWalkForwardCalibration(
     predKeptSum += res.kept.pctOfMatches;
     const actualKeptBin = actual.outcome === 'kept' ? 1 : 0;
     brierSum += Math.pow(predKeptProb - actualKeptBin, 2);
+    const baseProb = (res.hourContext.baselineKeptPct ?? 50) / 100;
+    baseBrierSum += Math.pow(baseProb - actualKeptBin, 2);
+    if (baseProb >= 0.5 === (actualKeptBin === 1)) baseHitCount++;
 
     if (actual.outcome === 'kept') actualKeptCount++;
     else actualTookOutCount++;
@@ -1314,8 +1328,10 @@ export function runWalkForwardCalibration(
   const testedDays = dayResults.length;
   if (!testedDays) return null;
   const brierScore = brierSum / testedDays;
+  const baselineBrierScore = baseBrierSum / testedDays;
+  const skillPct = baselineBrierScore > 0 ? (1 - brierScore / baselineBrierScore) * 100 : 0;
   const calibrationLabel: CalibrationResult['calibrationLabel'] =
-    brierScore <= 0.2 ? 'Well calibrated' : brierScore <= 0.24 ? 'Moderate' : 'Noisy';
+    skillPct >= 10 ? 'Better than baseline' : skillPct >= 3 ? 'Slightly better' : 'No better than baseline';
 
   return {
     testedDays,
@@ -1331,6 +1347,9 @@ export function runWalkForwardCalibration(
     keyHoldTotal,
     keyHoldRatePct: keyHoldTotal > 0 ? (keyHoldCount / keyHoldTotal) * 100 : null,
     brierScore,
+    baselineHitRatePct: (baseHitCount / testedDays) * 100,
+    baselineBrierScore,
+    skillPct,
     calibrationLabel,
     recentDays: dayResults.slice(-14).reverse(),
   };

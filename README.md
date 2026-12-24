@@ -1,51 +1,29 @@
-# 🐺 Wolf Tape Read
+# Wolf Terminal
 
-> **Trading the tape, with precision.**  
-> Institutional Bitcoin key levels, dynamic auction price ladder, and statistical historical patterns (2021–present).
+Two crypto analysis tools built with Next.js.
 
----
+- **Analog Day Explorer** (`/`): compares today's UTC session so far with up to 5 years of 15-minute history, and shows how often similar days kept or broke the high or low. Includes an accuracy check against a plain guess.
+- **EMA × VWAP Coin Finder** (`/ema-vwap`): scans about 75 coins and 200 forex/metal pairs on 4H and 1D for the EMA 200 lining up with weekly, monthly, quarterly or yearly VWAP.
 
-## Features
-
-- **Wolf Key Levels (Yellow Terminal Aesthetic):**
-  - **Dynamic Price Ladder:** Ordered auction levels (`PDH`, `PDL`, `PDC`, `DO`, `pPOC`, `pVAH`, `pVAL`, `WO`, `PWH`, `PWL`, `PWC`, `MO`, `PMH`, `PML`, `YO`).
-  - **Highlighted Live Spot Bar:** Instant visual orientation showing spot price slotted cleanly between nearest Resistance and Support with real-time percentage distances.
-  - **Previous Week Range Gauge:** Visual range bar tracking where current price sits between PWL (0%) and PWH (100%).
-  - **Multi-Timeframe Filters:** Easily toggle between All Levels, Daily, Weekly, and Monthly anchors.
-
-- **Week Sequence Pattern Matcher:**
-  - Scans 300+ historical trading weeks (from Jan 2021 to present).
-  - Matches current week's trajectory against past weeks by directional flow, return magnitude, and shape.
-  - Generates day-by-day probabilistic forecasts for current and subsequent weeks.
-
-- **Statistical Trading Bias Engine:**
-  - Day-of-week win rates, average returns, median returns, and streaks.
-  - Monday 00:00 UTC Weekly Open anchor analysis.
-  - 12-month calendar seasonality profile.
-  - Multi-factor composite confidence meter.
-
-- **Sleek & Mobile-First Design:**
-  - Pure SVG icons (no cheap emojis).
-  - High-contrast obsidian & cyber yellow aesthetic.
-  - Horizontal swipeable week timeline with snap alignment for smartphones and tablets.
-  - Custom vector favicon (`/icon.svg`).
-
----
-
-## Getting Started
+## Run it
 
 ```bash
-# Install dependencies
 npm install
-
-# Start local development server
-npm run dev
+npm run dev     # http://localhost:3000
+npm test
+npm run lint
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to view the application.
+The first load downloads 5 years of candles and caches them in `.analog-cache/` (not committed).
 
----
+## Where things are
 
-## Deploy on Vercel
+| Path | What |
+| --- | --- |
+| `src/analog/engine.ts` | Day matching, key levels, accuracy check |
+| `src/analog/dataLoader.ts` | Browser cache and live refresh |
+| `src/lib/confluenceEngine.js` | EMA/VWAP maths and scanner |
+| `src/app/api/` | Candle and scanner endpoints |
+| `src/components/` | Screens and chart |
 
-The app is built with Next.js App Router and is fully optimized for one-click deployment on [Vercel](https://vercel.com).
+Historical and technical data only. Not financial advice.

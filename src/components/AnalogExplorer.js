@@ -231,6 +231,7 @@ export default function AnalogExplorer() {
   const [expandedLow, setExpandedLow] = useState(false);
   const [highlightedDate, setHighlightedDate] = useState(null);
   const [calibration, setCalibration] = useState(null);
+  const calibrationKey = JSON.stringify(config);
   const [calibrating, setCalibrating] = useState(false);
 
   const datasetRef = useRef(null);
@@ -455,6 +456,9 @@ export default function AnalogExplorer() {
   };
 
   const primary = analysis?.primary;
+  // Hide results that were measured with different settings, coin or hour
+  const shownCalibration =
+    calibration?.key === calibrationKey && calibration.compareAtHour === analysis?.compareAtHour ? calibration : null;
   const isDetailed = config.viewMode === 'detailed';
   const dayFilterChip =
     config.dayFilter === 'all'
@@ -871,7 +875,7 @@ export default function AnalogExplorer() {
                           setTimeout(() => {
                             try {
                               const res = runWalkForwardCalibration(dataset.sessions, config, analysis.compareAtHour, 60);
-                              setCalibration(res);
+                              setCalibration(res && { ...res, key: calibrationKey });
                             } finally {
                               setCalibrating(false);
                             }
@@ -889,19 +893,19 @@ export default function AnalogExplorer() {
                           cursor: 'pointer',
                         }}
                       >
-                        {calibrating ? 'Checking...' : calibration ? 'Re-check 60 Days' : 'Check Past 60 Days'}
+                        {calibrating ? 'Checking...' : shownCalibration ? 'Re-check 60 Days' : 'Check Past 60 Days'}
                       </button>
                     </div>
 
-                    {calibration && (
+                    {shownCalibration && (
                       <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: 8 }}>
                           {[
                             {
                               label: 'GOT IT RIGHT',
                               value: `${calibration.hitRatePct.toFixed(0)}%`,
-                              sub: `${calibration.hitCount} of ${calibration.testedDays} days`,
-                              color: calibration.hitRatePct >= 55 ? '#4ade80' : '#fbbf24',
+                              sub: `Plain guess: ${calibration.baselineHitRatePct.toFixed(0)}% · ${calibration.testedDays} days`,
+                              color: calibration.hitRatePct > calibration.baselineHitRatePct ? '#4ade80' : '#fbbf24',
                             },
                             {
                               label: 'SAID vs HAPPENED',
@@ -916,10 +920,10 @@ export default function AnalogExplorer() {
                               color: '#f59e0b',
                             },
                             {
-                              label: 'RELIABILITY',
-                              value: calibration.brierScore <= 0.2 ? 'Good' : calibration.brierScore <= 0.24 ? 'Fair' : 'Weak',
-                              sub: 'Based on past 60 days',
-                              color: calibration.brierScore <= 0.2 ? '#4ade80' : calibration.brierScore <= 0.24 ? '#fbbf24' : '#f87171',
+                              label: 'EDGE OVER PLAIN GUESS',
+                              value: `${calibration.skillPct >= 0 ? '+' : ''}${calibration.skillPct.toFixed(0)}%`,
+                              sub: calibration.calibrationLabel,
+                              color: calibration.skillPct >= 10 ? '#4ade80' : calibration.skillPct >= 3 ? '#fbbf24' : '#f87171',
                             },
                           ].map((s) => (
                             <div key={s.label} style={{ background: '#0c0c12', border: '1px solid #181822', borderRadius: 6, padding: '8px 10px', fontFamily: 'var(--font-mono)' }}>

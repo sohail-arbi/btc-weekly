@@ -9,6 +9,9 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_LIMIT = 1000;
 const PAGE_SPAN_MS = PAGE_LIMIT * FIFTEEN_MIN_MS; // 1000 * 15m = 250h (~10.42 days)
 const BATCH_CONCURRENCY = 12;
+const CHUNK_ATTEMPTS = 3;
+const BINANCE_MIRROR = 'https://data-api.binance.vision';
+const STREAM_CHUNK = 5000;
 const MAX_DAYS = 1827; // 5 years + leap-day buffer
 
 const ALLOWED_EXCHANGES = new Set(['binance', 'bybit']);
@@ -108,6 +111,7 @@ async function fetchBinanceChunk(baseUrl, symbol, startTime, endTime) {
 async function fetchBybitChunk(symbol, startTime, endTime) {
   const url = `https://api.bybit.com/v5/market/kline?category=linear&symbol=${encodeURIComponent(symbol)}&interval=15&start=${startTime}&end=${endTime}&limit=${PAGE_LIMIT}`;
   const data = await fetchJsonWithTimeout(url, 10000);
+  if (data?.retCode) throw new Error(`Bybit error ${data.retCode}: ${data.retMsg}`);
   const list = data?.result?.list;
   if (!Array.isArray(list)) return [];
   const out = [];
@@ -131,7 +135,7 @@ async function resolveBinanceEndpoint(symbol, nowMs) {
   const probeStart = nowMs - 2 * FIFTEEN_MIN_MS;
   const endpoints = [
     { url: 'https://api.binance.com', source: 'binance' },
-    { url: 'https://data-api.binance.vision', source: 'binance_vision' },
+    { url: BINANCE_MIRROR, source: 'binance_vision' },
   ];
   let lastErr = null;
   for (const ep of endpoints) {
@@ -159,39 +163,35 @@ async function fetchRangeBatched(exchange, symbol, startMs, endMs) {
     source = binanceEp.source;
   }
 
+  const fetchChunk = async ([s, e]) => {
+    let lastErr;
+    for (let attempt = 0; attempt < CHUNK_ATTEMPTS; attempt++) {
+      try {
+        if (exchange === 'bybit') return await fetchBybitChunk(symbol, s, e);
+        // Last attempt goes to the mirror in case the main host is limiting us
+        const useMirror = attempt === CHUNK_ATTEMPTS - 1;
+        return await fetchBinanceChunk(useMirror ? BINANCE_MIRROR : binanceEp.url, symbol, s, e);
+      } catch (err) {
+        lastErr = err;
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+      }
+    }
+    throw lastErr;
+  };
+
   const allTuples = [];
+  let failedChunks = 0;
   for (let i = 0; i < ranges.length; i += BATCH_CONCURRENCY) {
-    const batch = ranges.slice(i, i + BATCH_CONCURRENCY);
-    const results = await Promise.allSettled(
-      batch.map(([s, e]) =>
-        exchange === 'bybit'
-          ? fetchBybitChunk(symbol, s, e)
-          : fetchBinanceChunk(binanceEp.url, symbol, s, e)
-      )
-    );
-    let succeeded = 0;
+    const results = await Promise.allSettled(ranges.slice(i, i + BATCH_CONCURRENCY).map(fetchChunk));
     for (const r of results) {
-      if (r.status === 'fulfilled') {
-        succeeded++;
-        if (r.value.length > 0) allTuples.push(...r.value);
-      }
+      if (r.status === 'fulfilled') allTuples.push(...r.value);
+      else failedChunks++;
     }
-    if (succeeded === 0) {
-      // Retry batch once against fallback if Binance main failed mid-way
-      if (exchange === 'binance' && binanceEp.url === 'https://api.binance.com') {
-        binanceEp = { url: 'https://data-api.binance.vision', source: 'binance_vision' };
-        source = binanceEp.source;
-        const retryResults = await Promise.allSettled(
-          batch.map(([s, e]) => fetchBinanceChunk(binanceEp.url, symbol, s, e))
-        );
-        for (const r of retryResults) {
-          if (r.status === 'fulfilled' && r.value.length > 0) allTuples.push(...r.value);
-        }
-      }
-    }
+    // Nothing works at all (bad symbol, exchange down): stop early
+    if (failedChunks === results.length && allTuples.length === 0) break;
   }
 
-  return { tuples: allTuples, source };
+  return { tuples: allTuples, source, complete: failedChunks === 0 };
 }
 
 async function loadOrSyncCache(exchange, symbol, days, force) {
@@ -232,7 +232,8 @@ async function loadOrSyncCache(exchange, symbol, days, force) {
       // Incremental sync: fetch only candles since last cached timestamp minus overlap
       const syncFrom = Math.max(targetStartMs, lastTs - 3 * FIFTEEN_MIN_MS);
       try {
-        const { tuples, source } = await fetchRangeBatched(exchange, symbol, syncFrom, nowMs);
+        const { tuples, source, complete } = await fetchRangeBatched(exchange, symbol, syncFrom, nowMs);
+        if (!complete) throw new Error('some candle requests failed');
         const merged = mergeTuples(cached.candles, tuples, cutoffMs);
         const updated = {
           exchange,
@@ -252,7 +253,7 @@ async function loadOrSyncCache(exchange, symbol, days, force) {
     }
 
     // Full batched fetch (up to 5 years)
-    const { tuples, source } = await fetchRangeBatched(exchange, symbol, targetStartMs, nowMs);
+    const { tuples, source, complete } = await fetchRangeBatched(exchange, symbol, targetStartMs, nowMs);
     if (!tuples.length) {
       throw new Error(`No 15m klines returned from ${exchange} for ${symbol}.`);
     }
@@ -265,9 +266,12 @@ async function loadOrSyncCache(exchange, symbol, days, force) {
       updatedAt: nowMs,
       candles: merged,
     };
-    memoryCache.set(key, record);
-    writeDiskCache(exchange, symbol, record);
-    return { record, cacheLayer: 'network' };
+    // Never cache a partial download: the hole would be treated as full history from then on
+    if (complete) {
+      memoryCache.set(key, record);
+      writeDiskCache(exchange, symbol, record);
+    }
+    return { record, cacheLayer: 'network', complete };
   })();
 
   inFlightMap.set(key, task);
@@ -276,6 +280,33 @@ async function loadOrSyncCache(exchange, symbol, days, force) {
   } finally {
     inFlightMap.delete(key);
   }
+}
+
+/**
+ * Five years of candles is ~10 MB of JSON, above Vercel's 4.5 MB limit for buffered
+ * function responses, so it is streamed. The client still reads one normal JSON object.
+ */
+function streamCandles(meta, candles) {
+  const encoder = new TextEncoder();
+  let index = -1;
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (index < 0) {
+        controller.enqueue(encoder.encode(`${JSON.stringify(meta).slice(0, -1)},"candles":[`));
+        index = 0;
+        return;
+      }
+      if (index >= candles.length) {
+        controller.enqueue(encoder.encode(']}'));
+        controller.close();
+        return;
+      }
+      const part = JSON.stringify(candles.slice(index, index + STREAM_CHUNK)).slice(1, -1);
+      controller.enqueue(encoder.encode(index > 0 ? `,${part}` : part));
+      index += STREAM_CHUNK;
+    },
+  });
+  return new Response(stream, { headers: { 'Content-Type': 'application/json' } });
 }
 
 export async function GET(request) {
@@ -302,7 +333,8 @@ export async function GET(request) {
       const nowMs = Date.now();
       // Clamp incremental fetch window to max 30 days
       const clampedSince = Math.max(nowMs - 30 * ONE_DAY_MS, sinceMs);
-      const { tuples, source } = await fetchRangeBatched(exchange, rawSymbol, clampedSince, nowMs);
+      const { tuples, source, complete } = await fetchRangeBatched(exchange, rawSymbol, clampedSince, nowMs);
+      if (!complete) throw new Error('Exchange did not return all new candles. Try again shortly.');
       const sorted = mergeTuples([], tuples, clampedSince);
 
       // Keep server cache warm if it already exists
@@ -333,18 +365,21 @@ export async function GET(request) {
       });
     }
 
-    const { record, cacheLayer } = await loadOrSyncCache(exchange, rawSymbol, days, force);
+    const { record, cacheLayer, complete = true } = await loadOrSyncCache(exchange, rawSymbol, days, force);
 
-    return NextResponse.json({
-      success: true,
-      exchange,
-      symbol: rawSymbol,
-      source: record.source,
-      cacheLayer,
-      incremental: false,
-      fetchedAtMs: record.updatedAt,
-      candles: record.candles,
-    });
+    return streamCandles(
+      {
+        success: true,
+        exchange,
+        symbol: rawSymbol,
+        source: record.source,
+        cacheLayer,
+        incremental: false,
+        complete,
+        fetchedAtMs: record.updatedAt,
+      },
+      record.candles
+    );
   } catch (err) {
     if (err?.digest === 'NEXT_PRERENDER_INTERRUPTED') throw err;
     console.error('[analog-candles] API error:', err);

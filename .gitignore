@@ -45,3 +45,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# runtime data caches
+.analog-cache/
+.ema-vwap-confluence.json

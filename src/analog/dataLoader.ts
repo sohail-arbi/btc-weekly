@@ -7,6 +7,8 @@ export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 export const MAX_HISTORY_DAYS = 1827; // 5 years + leap-day buffer
 export const TWO_YEARS_DAYS = MAX_HISTORY_DAYS; // backwards-compat alias
 export const EXPECTED_CANDLES_PER_DAY = 96;
+/** The API returns at most 30 days of new candles, so an older local cache must be reloaded in full */
+export const MAX_INCREMENTAL_DAYS = 29;
 
 const IDB_NAME = 'wolf_analog_explorer_db';
 const IDB_VERSION = 1;
@@ -213,6 +215,7 @@ interface ApiCandlesResponse {
   source: string;
   cacheLayer: 'server-disk' | 'server-memory' | 'network';
   incremental: boolean;
+  complete?: boolean;
   fetchedAtMs: number;
   candles: CandleTuple[];
 }
@@ -251,6 +254,7 @@ export async function loadAnalogDataset(
   // OR if it covers at least 4.6 years (~160k candles).
   const hasFullLocalHistory =
     baseCandles.length > 0 &&
+    nowMs - baseCandles[baseCandles.length - 1].time < MAX_INCREMENTAL_DAYS * ONE_DAY_MS &&
     ((idbRecord?.requestedDays ?? 0) >= MAX_HISTORY_DAYS - 7 ||
       (baseCandles.length >= 150000 && baseCandles[0].time <= nowMs - 1650 * ONE_DAY_MS));
 
@@ -303,7 +307,7 @@ export async function loadAnalogDataset(
     cacheLayer = sinceMs > 0 && hasFullLocalHistory ? 'indexeddb' : json.cacheLayer;
 
     // Persist compact tuples to IndexedDB asynchronously
-    if (finalCandles.length > 0) {
+    if (finalCandles.length > 0 && json.complete !== false) {
       void writeIdbCache({
         key: getCacheKey(exchange, symbol),
         exchange,
