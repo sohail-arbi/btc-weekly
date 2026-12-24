@@ -21,6 +21,7 @@ The first load downloads 5 years of candles and caches them in `.analog-cache/` 
 | Path | What |
 | --- | --- |
 | `src/analog/outcomes.ts` | Daily and weekly matching, written read, accuracy test |
+| `src/analog/bias.ts` | Bias rules and past record |
 | `src/analog/dataLoader.ts` | Browser cache and live refresh |
 | `src/lib/confluenceEngine.js` | EMA/VWAP maths and scanner |
 | `src/app/api/` | Candle and scanner endpoints |
