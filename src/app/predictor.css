@@ -4,13 +4,13 @@
 .wk-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 10px; }
 .wk-toggle { display: flex; gap: 6px; flex-wrap: wrap; }
 .wk-grid { stroke: var(--border-subtle); }
-.wk-axis { fill: var(--text-secondary); font-size: 11px; }
-.wk-end { fill: var(--text-primary); font-size: 11px; paint-order: stroke; stroke: var(--bg-secondary); stroke-width: 4px; }
+.wk-axis { fill: var(--text-secondary); font-family: var(--font-display); font-size: 13px; }
+.wk-end { fill: var(--text-primary); font-family: var(--font-display); font-size: 13px; paint-order: stroke; stroke: var(--bg-secondary); stroke-width: 4px; }
 .wk-box { fill: var(--gold-dim); stroke: var(--gold); stroke-width: 1.5; cursor: move; }
 .wk-step:focus-visible { outline: 2px solid var(--accent); }
 .wk-note, .wk-sub { color: var(--text-secondary); font-size: 0.8rem; line-height: 1.5; margin: 8px 0 0; }
-.wk-head { font-size: 1.1rem; font-weight: 700; margin: 0; color: var(--text-primary); }
-.wk-title { font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); margin: 0 0 8px; }
+.wk-head { font-family: var(--font-display); font-size: 1.4rem; line-height: 1.25; font-weight: 600; margin: 0; color: var(--text-primary); }
+.wk-title { font-family: var(--font-display); font-size: 1.05rem; font-weight: 500; color: var(--text-secondary); margin: 0 0 8px; }
 .wk-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .wk-stat { display: flex; flex-direction: column; gap: 4px; }
 .wk-stat span, .wk-stat small { color: var(--text-secondary); font-size: 0.76rem; }
@@ -45,9 +45,9 @@
 .bias-wrap { margin-bottom: 16px; }
 .bias-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }
 .bias-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; }
-.bias-card h3 { margin: 0 0 6px; font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+.bias-card h3 { margin: 0 0 6px; font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; color: var(--text-primary); }
 .bias-card h3 small, .bias-card dd small { color: var(--text-secondary); font-weight: 400; }
-.bias-word { font-size: 1.7rem; line-height: 1.2; }
+.bias-word { font-family: var(--font-display); font-weight: 600; font-size: 2rem; line-height: 1.2; }
 .bias-card .wk-sub { margin: 4px 0 8px; }
 .bias-card .wk-record div { flex-wrap: wrap; gap: 2px 12px; }
 .bias-card dd { font-family: inherit; }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { buildSeries, hoursIn, rangeFor, readWindow, windowStats } from '@/flow/flow';
+import { TIMEFRAMES, buildSeries, hoursIn, rangeFor, readWindow, windowStats } from '@/flow/flow';
 import { fetchBinanceOi, fetchBybitOi, fetchBinanceSpotBars, fetchPerpBars, fetchSpotHour, readSpotCache } from '@/flow/sources';
 import FlowChart, { fmtFlowPrice, fmtPkt, fmtSigned, fmtTime } from '@/components/FlowChart';
 import SiteHeader from '@/components/SiteHeader';
@@ -11,8 +11,8 @@ const COINS = [
   { symbol: 'ETHUSDT', product: 'ETH-USD', name: 'Ethereum', unit: 'ETH' },
   { symbol: 'SOLUSDT', product: 'SOL-USD', name: 'Solana', unit: 'SOL' },
 ];
-const RANGES = [['last24', 'Last 24h'], ['today', 'Today'], ['yesterday', 'Yesterday']];
-const DEFAULT_WINDOW_STEPS = 72; // 6 hours
+const RANGES = [['last24', 'Last 24h'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['days3', '3 days']];
+const DEFAULT_WINDOW_MS = 6 * 3600000;
 const REFRESH_MS = 60000;
 const EMPTY = { perp: null, binanceSpot: null, binanceOi: null, bybitOi: null, spot: {}, errors: {}, settled: {} };
 
@@ -28,10 +28,10 @@ function Toggle({ label, options, value, onChange }) {
   );
 }
 
-function useFlowData(coin, rangeId) {
+function useFlowData(coin, rangeId, tf) {
   const [state, setState] = useState({ key: null, range: null, ...EMPTY });
   const [attempt, setAttempt] = useState(0);
-  const key = `${coin.symbol}|${rangeId}|${attempt}`;
+  const key = `${coin.symbol}|${rangeId}|${tf}|${attempt}`;
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -80,10 +80,10 @@ function useFlowData(coin, rangeId) {
         }
       };
       await Promise.all([
-        load('perp', fetchPerpBars(coin.symbol, range.from, range.to, signal)),
-        load('binanceSpot', fetchBinanceSpotBars(coin.symbol, range.from, range.to, signal)),
-        load('binanceOi', fetchBinanceOi(coin.symbol, range.from, range.to, signal)),
-        load('bybitOi', fetchBybitOi(coin.symbol, range.from, range.to, signal)),
+        load('perp', fetchPerpBars(coin.symbol, tf, range.from, range.to, signal)),
+        load('binanceSpot', fetchBinanceSpotBars(coin.symbol, tf, range.from, range.to, signal)),
+        load('binanceOi', fetchBinanceOi(coin.symbol, tf, range.from, range.to, signal)),
+        load('bybitOi', fetchBybitOi(coin.symbol, tf, range.from, range.to, signal)),
         Promise.all([worker(), worker(), worker()]).then(() =>
           patch((s) => ({ errors: { ...s.errors, spot: spotError }, settled: { ...s.settled, spot: true } }))
         ),
@@ -99,7 +99,7 @@ function useFlowData(coin, rangeId) {
       ctrl.abort();
       clearTimeout(timer);
     };
-  }, [coin, rangeId, key]);
+  }, [coin, rangeId, tf, key]);
 
   return { data: state.key === key ? state : null, retry: () => setAttempt((n) => n + 1) };
 }
@@ -107,23 +107,23 @@ function useFlowData(coin, rangeId) {
 export default function OrderFlow() {
   const [symbol, setSymbol] = useState('BTCUSDT');
   const [rangeId, setRangeId] = useState('last24');
-  const [split, setSplit] = useState(true);
+  const [tf, setTf] = useState('5m');
   const [picked, setPicked] = useState(null); // [fromMs, toMs]
   const coin = COINS.find((c) => c.symbol === symbol);
-  const { data, retry } = useFlowData(coin, rangeId);
+  const { data, retry } = useFlowData(coin, rangeId, tf);
 
   const series = useMemo(
     () =>
       data?.range
-        ? buildSeries(data.range.from, data.range.to, data.perp, { Binance: data.binanceOi, Bybit: data.bybitOi }, data.binanceSpot, Object.values(data.spot))
+        ? buildSeries(data.range.from, data.range.to, data.perp, { Binance: data.binanceOi, Bybit: data.bybitOi }, data.binanceSpot, Object.values(data.spot), TIMEFRAMES[tf])
         : null,
-    [data]
+    [data, tf]
   );
   const points = series?.points ?? [];
   const hasPrice = points.some((p) => p.price !== null);
 
   // Selection is kept as times, so it stays put when new candles arrive
-  let sel = [Math.max(0, points.length - 1 - DEFAULT_WINDOW_STEPS), points.length - 1];
+  let sel = [Math.max(0, points.length - 1 - DEFAULT_WINDOW_MS / TIMEFRAMES[tf]), points.length - 1];
   if (picked) {
     const a = points.findIndex((p) => p.time >= picked[0]);
     let b = -1;
@@ -138,6 +138,15 @@ export default function OrderFlow() {
   const change = (fn) => (v) => {
     fn(v);
     setPicked(null);
+  };
+  // Three days of 1-minute candles is too much to draw, so those two are not combined
+  const changeTf = (t) => {
+    setTf(t);
+    if (t === '1m' && rangeId === 'days3') setRangeId('last24');
+  };
+  const changeRange = (r) => {
+    setRangeId(r);
+    if (r === 'days3' && tf === '1m') setTf('5m');
   };
   const totalHours = data?.range ? hoursIn(data.range.from, data.range.to).length : 0;
   const spotHours = data ? Object.keys(data.spot).length : 0;
@@ -165,14 +174,13 @@ export default function OrderFlow() {
           <section className="wk-card analog-chart-col">
             <div className="wk-bar">
               <Toggle label="Coin" options={COINS.map((c) => [c.symbol, c.name])} value={symbol} onChange={change(setSymbol)} />
-              <Toggle label="Period" options={RANGES} value={rangeId} onChange={change(setRangeId)} />
-              <Toggle label="CVD layout" options={[[true, 'CVD separate'], [false, 'CVD together']]} value={split} onChange={setSplit} />
+              <Toggle label="Period" options={RANGES} value={rangeId} onChange={change(changeRange)} />
+              <Toggle label="Timeframe" options={Object.keys(TIMEFRAMES).map((t) => [t, t])} value={tf} onChange={changeTf} />
             </div>
             {hasPrice ? (
               <FlowChart
                 points={points}
                 selection={sel}
-                split={split}
                 onSelect={([a, b]) => setPicked([points[a].time, points[b].time])}
               />
             ) : (
@@ -188,8 +196,8 @@ export default function OrderFlow() {
               </div>
             )}
             <p className="wk-note">
-              Drag across the chart to study a different window. Times are UTC. CVD and open interest are in {coin.unit}, in 5-minute steps.
-              {split ? ' Each CVD has its own scale, so compare direction, not height.' : ' Perps trade far more than spot, so use CVD separate to see the shape of spot.'}
+              Drag across the chart to study a different window. Times are UTC. CVD and open interest are in {coin.unit}.
+              {tf === '1m' ? ' Exchanges publish open interest every 5 minutes, so that line moves in steps.' : ''}
             </p>
           </section>
 

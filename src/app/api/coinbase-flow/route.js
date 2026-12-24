@@ -3,13 +3,14 @@ import { NextResponse } from 'next/server';
 export const maxDuration = 60;
 
 /**
- * Spot buy/sell flow for one UTC hour, in 5-minute steps, counted from every Coinbase trade.
+ * Spot buy/sell flow for one UTC hour, in 1-minute steps, counted from every Coinbase trade.
  * Coinbase has no ready-made buy volume, so trades are read page by page (public limit: 10 requests/s).
  * Finished hours never change, so they are cached for good.
  */
 const PRODUCTS = new Set(['BTC-USD', 'ETH-USD', 'SOL-USD']);
 const HOUR_MS = 3600000;
-const STEP_MS = 300000;
+const STEP_MS = 60000;
+const STEPS = 60;
 const MAX_AGE_MS = 31 * 24 * HOUR_MS;
 const PAGE = 1000;
 const REQUEST_GAP_MS = 125;
@@ -59,7 +60,7 @@ function addTrades(state, trades, afterId) {
     const id = Number(t.trade_id);
     if (id <= afterId) continue;
     const ms = Date.parse(t.time);
-    const i = Math.max(0, Math.min(11, Math.floor((ms - state.start) / STEP_MS)));
+    const i = Math.max(0, Math.min(STEPS - 1, Math.floor((ms - state.start) / STEP_MS)));
     // "side" is the resting order, so a "sell" trade means someone bought at market
     const size = Number(t.size);
     state.delta[i] += t.side === 'sell' ? size : -size;
@@ -79,10 +80,10 @@ async function loadHour(product, start) {
   if (!state) {
     state = {
       start,
-      delta: Array(12).fill(0),
-      volume: Array(12).fill(0),
-      close: Array(12).fill(null),
-      closeId: Array(12).fill(0),
+      delta: Array(STEPS).fill(0),
+      volume: Array(STEPS).fill(0),
+      close: Array(STEPS).fill(null),
+      closeId: Array(STEPS).fill(0),
       doneId: await lastTradeId(product, start),
       pages: [],
       complete: false,
@@ -132,12 +133,13 @@ export async function GET(request) {
   }
 
   const key = `${product}:${start}`;
+  const round = (list) => list.map((v) => Number(v.toFixed(4)));
   try {
     if (!running.has(key)) running.set(key, loadHour(product, start).finally(() => running.delete(key)));
     const state = await running.get(key);
     const pending = state.pages.length > 0;
     return NextResponse.json(
-      { success: true, start, pending, complete: state.complete, delta: state.delta, volume: state.volume, close: state.close },
+      { success: true, start, pending, complete: state.complete, delta: round(state.delta), volume: round(state.volume), close: state.close },
       {
         headers: {
           'Cache-Control': state.complete

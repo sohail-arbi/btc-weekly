@@ -1,4 +1,4 @@
-import { STEP_MS, parseBinanceKlines, parseBinanceOi, parseBybitOi } from '@/flow/flow';
+import { TIMEFRAMES, parseBinanceKlines, parseBinanceOi, parseBybitOi } from '@/flow/flow';
 
 /**
  * Binance futures and Bybit are called from the visitor's browser, not from our server.
@@ -11,56 +11,53 @@ async function getJson(url, signal) {
   return res.json();
 }
 
-export async function fetchPerpBars(symbol, from, to, signal) {
-  const rows = await getJson(
-    `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=5m&startTime=${from}&endTime=${to - 1}&limit=1000`,
-    signal
+/** Splits a period into requests of at most `limit` candles and joins the answers */
+async function getPages(from, to, step, limit, load) {
+  const parts = [];
+  for (let start = from; start < to; start += limit * step) parts.push([start, Math.min(to, start + limit * step) - 1]);
+  const rows = (await Promise.all(parts.map(([a, b]) => load(a, b)))).flat();
+  if (!rows.length) throw new Error('No data');
+  return rows;
+}
+
+async function fetchKlines(base, symbol, tf, from, to, signal) {
+  const rows = await getPages(from, to, TIMEFRAMES[tf], 1000, (a, b) =>
+    getJson(`${base}/klines?symbol=${symbol}&interval=${tf}&startTime=${a}&endTime=${b}&limit=1000`, signal)
   );
-  if (!Array.isArray(rows) || !rows.length) throw new Error('No candles');
   return parseBinanceKlines(rows);
 }
 
-export async function fetchBinanceOi(symbol, from, to, signal) {
-  const rows = await getJson(
-    `https://fapi.binance.com/futures/data/openInterestHist?symbol=${symbol}&period=5m&startTime=${from}&endTime=${to}&limit=500`,
-    signal
+export const fetchPerpBars = (...args) => fetchKlines('https://fapi.binance.com/fapi/v1', ...args);
+/** Binance spot comes from its public data host, which answers in every country */
+export const fetchBinanceSpotBars = (...args) => fetchKlines('https://data-api.binance.vision/api/v3', ...args);
+
+/** Open interest is not published faster than every 5 minutes */
+const oiPeriod = (tf) => (tf === '1m' ? '5m' : tf);
+
+export async function fetchBinanceOi(symbol, tf, from, to, signal) {
+  const period = oiPeriod(tf);
+  const rows = await getPages(from, to, TIMEFRAMES[period], 500, (a, b) =>
+    getJson(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${symbol}&period=${period}&startTime=${a}&endTime=${b}&limit=500`, signal)
   );
-  if (!Array.isArray(rows) || !rows.length) throw new Error('No open interest');
   return parseBinanceOi(rows);
 }
 
-export async function fetchBybitOi(symbol, from, to, signal) {
-  // 200 readings per request, so a day needs two
-  const span = 199 * STEP_MS;
-  const parts = [];
-  for (let start = from; start < to; start += span + STEP_MS) parts.push([start, Math.min(to, start + span)]);
-  const pages = await Promise.all(
-    parts.map(async ([start, end]) => {
-      const json = await getJson(
-        `https://api.bybit.com/v5/market/open-interest?category=linear&symbol=${symbol}&intervalTime=5min&startTime=${start}&endTime=${end}&limit=200`,
-        signal
-      );
-      if (json.retCode !== 0) throw new Error(json.retMsg || 'Bybit error');
-      return json.result?.list ?? [];
-    })
-  );
-  const rows = pages.flat();
-  if (!rows.length) throw new Error('No open interest');
+export async function fetchBybitOi(symbol, tf, from, to, signal) {
+  const period = oiPeriod(tf);
+  const interval = period === '1h' ? '1h' : period.replace('m', 'min');
+  const rows = await getPages(from, to, TIMEFRAMES[period], 200, async (a, b) => {
+    const json = await getJson(
+      `https://api.bybit.com/v5/market/open-interest?category=linear&symbol=${symbol}&intervalTime=${interval}&startTime=${a}&endTime=${b}&limit=200`,
+      signal
+    );
+    if (json.retCode !== 0) throw new Error(json.retMsg || 'Bybit error');
+    return json.result?.list ?? [];
+  });
   return parseBybitOi(rows);
 }
 
-/** Binance spot comes from its public data host, which answers in every country */
-export async function fetchBinanceSpotBars(symbol, from, to, signal) {
-  const rows = await getJson(
-    `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=5m&startTime=${from}&endTime=${to - 1}&limit=1000`,
-    signal
-  );
-  if (!Array.isArray(rows) || !rows.length) throw new Error('No candles');
-  return parseBinanceKlines(rows);
-}
-
-const SPOT_PREFIX = 'wolf_spot_flow_v1:';
-const KEEP_MS = 3 * 86400000;
+const SPOT_PREFIX = 'wolf_spot_flow_v2:';
+const KEEP_MS = 4 * 86400000;
 
 export function readSpotCache(product, start) {
   try {

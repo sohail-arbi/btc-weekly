@@ -90,7 +90,7 @@ function BandCard({ asset, bands }) {
       <DistanceBar price={asset.price} band={band} normalDay={asset.normalDay} />
       <dl className="wk-record">
         <div>
-          <dt>Distance to band</dt>
+          <dt>Distance</dt>
           <dd>{band.distance === 0 ? 'Inside' : fmtDays(band.distance)}{band.distance > 0 && <small> ({band.distancePct.toFixed(2)}%{pips})</small>}</dd>
         </div>
         <div><dt>EMA 200</dt><dd>{fmtPrice(band.ema200)}</dd></div>

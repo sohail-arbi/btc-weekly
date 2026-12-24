@@ -252,3 +252,13 @@ export function IconMenu({ size = 20, className = '', color = 'currentColor' }) 
   );
 }
 
+/** Site mark: a W drawn as a price line, same drawing as src/app/icon.svg */
+export function IconMark({ size = 36 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="14" fill="#24231f" />
+      <path d="M9 18 L21 46 L32 27 L42 46 L52 17" fill="none" stroke="#efe9df" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="52" cy="17" r="7.5" fill="#d6a85f" />
+    </svg>
+  );
+}

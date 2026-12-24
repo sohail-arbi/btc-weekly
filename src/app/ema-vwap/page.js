@@ -2,7 +2,7 @@ import '../predictor.css';
 import './scanner.css';
 import SiteHeader from '@/components/SiteHeader';
 import EmaVwapConfluence from '@/components/EmaVwapConfluence';
-import { IconBlackFlag, IconShield } from '@/components/Icons';
+import { IconMark, IconShield } from '@/components/Icons';
 
 export const metadata = {
   title: 'EMA × VWAP Coin Finder — Wolf Terminal',
@@ -24,7 +24,7 @@ export default function EmaVwapPage() {
         <div className="container">
           <div className="footer-content">
             <div className="footer-left">
-              <IconBlackFlag size={16} />
+              <IconMark size={18} />
               <span>Wolf Terminal · EMA × VWAP Coin Finder</span>
             </div>
             <p className="disclaimer">

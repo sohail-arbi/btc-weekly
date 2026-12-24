@@ -17,7 +17,7 @@
 .scan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; }
 .scan-card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 14px; min-width: 0; }
 .scan-card header { display: flex; justify-content: space-between; gap: 10px; }
-.scan-card header strong { font-size: 0.98rem; }
+.scan-card header strong { font-family: var(--font-display); font-size: 1.2rem; font-weight: 600; }
 .scan-card header small, .scan-foot { color: var(--text-secondary); font-size: 0.75rem; }
 .scan-card header a { color: var(--accent); font-size: 0.82rem; }
 .scan-card p { margin: 8px 0; font-size: 0.84rem; font-weight: 600; }

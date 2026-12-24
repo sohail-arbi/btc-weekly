@@ -197,7 +197,7 @@ export default function OutcomeChart({ analysis, previous, visible, anchor, high
 
         <line x1={0} x2={plotW} y1={y(snap.now)} y2={y(snap.now)} stroke="var(--text-secondary)" strokeDasharray="2 4" />
         <rect x={plotW + 2} y={y(snap.now) - 10} width={M.right - 4} height={20} rx={4} fill="var(--accent)" />
-        <text x={plotW + 8} y={y(snap.now) + 4} className="wk-axis" style={{ fill: '#07101f', fontWeight: 700 }}>{formatPrice(snap.now)}</text>
+        <text x={plotW + 8} y={y(snap.now) + 4} className="wk-axis" style={{ fill: 'var(--bg-primary)', fontWeight: 700 }}>{formatPrice(snap.now)}</text>
 
         {/* Search box: drag to move, corners to resize */}
         <g style={{ touchAction: 'none' }}>

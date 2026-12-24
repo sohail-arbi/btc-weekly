@@ -1,21 +1,21 @@
 .flow-chart { position: relative; width: 100%; min-width: 0; }
 .flow-chart svg { display: block; cursor: crosshair; font-family: var(--font-mono); user-select: none; }
-.flow-title { fill: var(--text-secondary); font-size: 13px; font-weight: 600; }
-.flow-window { fill: rgba(148, 163, 184, 0.09); }
+.flow-title { fill: var(--text-secondary); font-family: var(--font-display); font-size: 17px; }
+.flow-window { fill: rgba(239, 233, 223, 0.05); }
 .flow-zero { stroke: var(--border-subtle); }
 .flow-cross { stroke: var(--border-bright); stroke-dasharray: 3 3; }
 .flow-line polyline { fill: none; stroke-linejoin: round; }
-.flow-line .dim { stroke-width: 1.4; opacity: 0.42; }
+.flow-line .dim { stroke-width: 1.4; opacity: 0.4; }
 .flow-line .lit { stroke-width: 2.4; }
 .flow-line.main polyline { stroke: var(--text-primary); }
-.flow-line.spot polyline { stroke: var(--gold); }
-.flow-line.coinbase polyline { stroke: var(--accent); }
+.flow-line.spot polyline { stroke: var(--text-secondary); stroke-dasharray: 7 5; }
+.flow-line.coinbase polyline { stroke: var(--gold); }
 .flow-dot { stroke: var(--bg-secondary); stroke-width: 1.5; fill: var(--text-primary); }
-.flow-dot.spot { fill: var(--gold); }
-.flow-dot.coinbase { fill: var(--accent); }
-.flow-end { font-size: 11px; fill: var(--text-primary); }
-.flow-end.spot { fill: var(--gold); }
-.flow-end.coinbase { fill: var(--accent); }
+.flow-dot.spot { fill: var(--text-secondary); }
+.flow-dot.coinbase { fill: var(--gold); }
+.flow-end { font-family: var(--font-display); font-size: 14px; fill: var(--text-primary); }
+.flow-end.spot { fill: var(--text-secondary); }
+.flow-end.coinbase { fill: var(--gold); }
 .flow-tip { position: absolute; top: 30px; pointer-events: none; display: grid; gap: 3px; padding: 9px 11px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--border-bright); font-size: 0.75rem; color: var(--text-secondary); z-index: 2; }
 .flow-tip span { display: flex; justify-content: space-between; gap: 16px; }
 .flow-tip strong, .flow-tip b { color: var(--text-primary); }

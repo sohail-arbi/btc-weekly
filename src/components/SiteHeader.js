@@ -1,10 +1,10 @@
 import Link from 'next/link';
-import { IconBarChart, IconBlackFlag, IconCalendar, IconLayers } from '@/components/Icons';
+import { IconBarChart, IconCalendar, IconLayers, IconMark } from '@/components/Icons';
 
 const TOOLS = [
   { href: '/', label: 'Daily & Weekly Predictor', short: 'Predictor', Icon: IconCalendar },
   { href: '/flow', label: 'Order Flow', short: 'Flow', Icon: IconBarChart },
-  { href: '/ema-vwap', label: 'EMA × VWAP Coin Finder', short: 'EMA × VWAP', Icon: IconLayers },
+  { href: '/ema-vwap', label: 'EMA × VWAP Coin Finder', short: 'EMA × VWAP', Icon: IconLayers, IconMark },
 ];
 
 export default function SiteHeader({ active, children }) {
@@ -27,7 +27,7 @@ export default function SiteHeader({ active, children }) {
       <div className="container">
         <div className="header-inner">
           <Link href="/" className="logo" style={{ textDecoration: 'none' }}>
-            <div className="logo-icon"><IconBlackFlag size={20} /></div>
+            <div className="logo-icon"><IconMark /></div>
             <div className="logo-text"><h1>Wolf Terminal</h1></div>
           </Link>
           <nav className="header-nav">{links('header-nav-link', 'label')}</nav>

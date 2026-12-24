@@ -4,10 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { HOUR_MS } from '@/flow/flow';
 
 const M = { left: 2, right: 92, top: 26, gap: 40, bottom: 26 };
-const CVDS = [
-  { key: 'perpCvd', cls: 'main', label: 'Perps' },
-  { key: 'binanceSpotCvd', cls: 'spot', label: 'Binance spot' },
-  { key: 'coinbaseCvd', cls: 'coinbase', label: 'Coinbase spot' },
+const PERPS = { key: 'perpCvd', cls: 'main', label: 'Perps' };
+const BINANCE_SPOT = { key: 'binanceSpotCvd', cls: 'spot', label: 'Binance spot' };
+const COINBASE_SPOT = { key: 'coinbaseCvd', cls: 'coinbase', label: 'Coinbase spot' };
+const PANELS = [
+  { id: 'price', title: 'Price', h: 210, lines: [{ key: 'price', cls: 'main' }] },
+  { id: 'binance', title: 'Binance CVD, perps and spot', h: 160, lines: [PERPS, BINANCE_SPOT], zero: true },
+  { id: 'spot', title: 'Spot CVD, Binance and Coinbase', h: 160, lines: [BINANCE_SPOT, COINBASE_SPOT], zero: true },
+  { id: 'oi', title: 'Open interest', h: 120, lines: [{ key: 'oi', cls: 'main' }] },
 ];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -19,6 +23,7 @@ export const fmtAmount = (n) => {
 export const fmtSigned = (n) => `${n > 0 ? '+' : ''}${fmtAmount(n)}`;
 export const fmtFlowPrice = (n) => n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 0 : 2 });
 export const fmtTime = (ms) => new Date(ms).toISOString().slice(11, 16);
+export const fmtDay = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const fmtPkt = (ms) => fmtTime(ms + 5 * HOUR_MS);
 
 /** Splits a line where data is missing instead of drawing across the gap */
@@ -35,7 +40,7 @@ function segments(points, key) {
   return out;
 }
 
-export default function FlowChart({ points, selection, onSelect, split }) {
+export default function FlowChart({ points, selection, onSelect }) {
   const wrapRef = useRef(null);
   const [width, setWidth] = useState(900);
   const [hover, setHover] = useState(null);
@@ -47,13 +52,8 @@ export default function FlowChart({ points, selection, onSelect, split }) {
     return () => ro.disconnect();
   }, []);
 
-  const panels = [
-    { id: 'price', title: 'Price', h: 210, lines: [{ key: 'price', cls: 'main' }], fmt: fmtFlowPrice },
-    ...(split
-      ? CVDS.map((l) => ({ id: l.key, title: `${l.label} CVD`, h: 105, lines: [{ key: l.key, cls: l.cls }], fmt: fmtSigned, zero: true }))
-      : [{ id: 'cvd', title: 'CVD', h: 200, lines: CVDS, fmt: fmtSigned, zero: true }]),
-    { id: 'oi', title: 'Open interest', h: 120, lines: [{ key: 'oi', cls: 'main' }], fmt: fmtAmount },
-  ];
+  const formats = { price: fmtFlowPrice, oi: fmtAmount };
+  const panels = PANELS.map((p) => ({ ...p, fmt: formats[p.id] ?? fmtSigned }));
   let top = M.top;
   for (const p of panels) {
     p.top = top;
@@ -88,7 +88,8 @@ export default function FlowChart({ points, selection, onSelect, split }) {
   const sel = drag ? [Math.min(...drag), Math.max(...drag)] : selection;
   const [a, b] = sel;
   const line = (seg, y) => seg.map(([i, v]) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-  const every = width < 560 ? 6 : 3;
+  const spanHours = n > 1 ? (points[n - 1].time - points[0].time) / HOUR_MS : 0;
+  const every = (spanHours > 30 ? 12 : 3) * (width < 560 ? 2 : 1);
   const ticks = points
     .map((p, i) => [p.time, i])
     .filter(([t]) => t % (every * HOUR_MS) === 0);
@@ -113,7 +114,7 @@ export default function FlowChart({ points, selection, onSelect, split }) {
           setDrag((d) => (d ? [d[0], i] : d));
         }}
         onPointerUp={() => {
-          if (drag && Math.abs(drag[1] - drag[0]) >= 3) onSelect([Math.min(...drag), Math.max(...drag)]);
+          if (drag && Math.abs(drag[1] - drag[0]) >= 2) onSelect([Math.min(...drag), Math.max(...drag)]);
           setDrag(null);
         }}
         onPointerCancel={() => setDrag(null)}
@@ -127,7 +128,7 @@ export default function FlowChart({ points, selection, onSelect, split }) {
 
         {panels.map((p) => (
           <g key={p.id}>
-            <text x={M.left} y={p.top - 10} className="flow-title">{p.title}</text>
+            <text x={M.left} y={p.top - 11} className="flow-title">{p.title}</text>
             <rect x={x(a)} y={p.top} width={Math.max(1, x(b) - x(a))} height={p.h} className="flow-window" />
             {p.empty ? (
               <text x={M.left + plotW / 2} y={p.top + p.h / 2} textAnchor="middle" className="wk-axis">No data yet</text>
@@ -171,12 +172,12 @@ export default function FlowChart({ points, selection, onSelect, split }) {
         ))}
         {hp && <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={height - M.bottom} className="flow-cross" />}
         {ticks.map(([t, i]) => (
-          <text key={t} x={clamp(x(i), 16, width - 16)} y={height - 6} textAnchor="middle" className="wk-axis">{fmtTime(t)}</text>
+          <text key={t} x={clamp(x(i), 16, width - 16)} y={height - 6} textAnchor="middle" className="wk-axis">{spanHours > 30 && t % (24 * HOUR_MS) === 0 ? fmtDay(t) : fmtTime(t)}</text>
         ))}
       </svg>
       {hp && !drag && (
         <div className="flow-tip" style={x(hover) > width / 2 ? { right: width - x(hover) + 12 } : { left: x(hover) + 12 }}>
-          <strong>{fmtTime(hp.time)} UTC / {fmtPkt(hp.time)} PKT</strong>
+          <strong>{spanHours > 30 ? `${fmtDay(hp.time)}, ` : ''}{fmtTime(hp.time)} UTC / {fmtPkt(hp.time)} PKT</strong>
           {hp.price !== null && <span>Price <b>{fmtFlowPrice(hp.price)}</b></span>}
           {hp.perpCvd !== null && <span>Perps CVD <b>{fmtSigned(hp.perpCvd)}</b></span>}
           {hp.binanceSpotCvd !== null && <span>Binance spot CVD <b>{fmtSigned(hp.binanceSpotCvd)}</b></span>}
