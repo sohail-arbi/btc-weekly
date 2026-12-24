@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { TIMEFRAMES, buildSeries, hoursIn, rangeFor } from '@/flow/flow';
+import { TIMEFRAMES, buildSeries, hoursIn, todayRange } from '@/flow/flow';
 import { fetchBinanceOi, fetchBybitOi, fetchBinanceSpotBars, fetchPerpBars, fetchSpotHour, readSpotCache } from '@/flow/sources';
 import FlowChart, { fmtFlowPrice } from '@/components/FlowChart';
 import SiteHeader from '@/components/SiteHeader';
@@ -11,7 +11,6 @@ const COINS = [
   { symbol: 'ETHUSDT', product: 'ETH-USD', name: 'Ethereum', unit: 'ETH' },
   { symbol: 'SOLUSDT', product: 'SOL-USD', name: 'Solana', unit: 'SOL' },
 ];
-const RANGES = [['last24', 'Last 24h'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['days3', '3 days']];
 const REFRESH_MS = 60000;
 const EMPTY = { perp: null, binanceSpot: null, binanceOi: null, bybitOi: null, spot: {}, errors: {}, settled: {} };
 
@@ -27,10 +26,10 @@ function Toggle({ label, options, value, onChange }) {
   );
 }
 
-function useFlowData(coin, rangeId, tf) {
+function useFlowData(coin, tf) {
   const [state, setState] = useState({ key: null, range: null, ...EMPTY });
   const [attempt, setAttempt] = useState(0);
-  const key = `${coin.symbol}|${rangeId}|${tf}|${attempt}`;
+  const key = `${coin.symbol}|${tf}|${attempt}`;
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -48,7 +47,7 @@ function useFlowData(coin, rangeId, tf) {
     const spotDone = new Set();
 
     const cycle = async (first) => {
-      const range = rangeFor(rangeId, Date.now());
+      const range = todayRange(Date.now());
       const hours = hoursIn(range.from, range.to);
       if (first) {
         const cached = {};
@@ -101,18 +100,17 @@ function useFlowData(coin, rangeId, tf) {
       ctrl.abort();
       clearTimeout(timer);
     };
-  }, [coin, rangeId, tf, key]);
+  }, [coin, tf, key]);
 
   return { data: state.key === key ? state : null, retry: () => setAttempt((n) => n + 1) };
 }
 
 export default function OrderFlow() {
   const [symbol, setSymbol] = useState('BTCUSDT');
-  const [rangeId, setRangeId] = useState('last24');
   const [tf, setTf] = useState('5m');
   const [picked, setPicked] = useState(null); // [fromMs, toMs]
   const coin = COINS.find((c) => c.symbol === symbol);
-  const { data, retry } = useFlowData(coin, rangeId, tf);
+  const { data, retry } = useFlowData(coin, tf);
 
   const series = useMemo(
     () =>
@@ -136,15 +134,6 @@ export default function OrderFlow() {
     fn(v);
     setPicked(null);
   };
-  // Three days of 1-minute candles is too much to draw, so those two are not combined
-  const changeTf = (t) => {
-    setTf(t);
-    if (t === '1m' && rangeId === 'days3') setRangeId('last24');
-  };
-  const changeRange = (r) => {
-    setRangeId(r);
-    if (r === 'days3' && tf === '1m') setTf('5m');
-  };
   const totalHours = data?.range ? hoursIn(data.range.from, data.range.to).length : 0;
   const spotHours = data ? Object.keys(data.spot).length : 0;
   const status = (name) => (!data || (!data.settled[name] && !data.errors[name]) ? 'loading' : data.errors[name] ? 'error' : 'ok');
@@ -167,8 +156,7 @@ export default function OrderFlow() {
           <section className="wk-card analog-chart-col">
             <div className="wk-bar">
               <Toggle label="Coin" options={COINS.map((c) => [c.symbol, c.name])} value={symbol} onChange={change(setSymbol)} />
-              <Toggle label="Period" options={RANGES} value={rangeId} onChange={change(changeRange)} />
-              <Toggle label="Timeframe" options={Object.keys(TIMEFRAMES).map((t) => [t, t])} value={tf} onChange={changeTf} />
+              <Toggle label="Timeframe" options={Object.keys(TIMEFRAMES).map((t) => [t, t])} value={tf} onChange={setTf} />
             </div>
             {hasPrice ? (
               <FlowChart
@@ -190,7 +178,7 @@ export default function OrderFlow() {
             )}
             {data && spotHours < totalHours && status('spot') !== 'error' && (
               <p className="wk-note" role="status">
-                Loading Coinbase spot, {spotHours} of {totalHours} hours. It is counted from every trade, so the first load takes a few minutes.
+                Loading Coinbase spot, {spotHours} of {totalHours} hours. It is counted from every trade, so the first load of the day takes a few minutes.
               </p>
             )}
             {failed.length > 0 && (
@@ -200,7 +188,7 @@ export default function OrderFlow() {
               </p>
             )}
             <p className="wk-note">
-              Times are UTC, amounts in {coin.unit}. Drag to highlight part of the chart, click to clear.
+              Today from 00:00 UTC (05:00 PKT). Times are UTC, amounts in {coin.unit}. Drag to highlight part of the chart, click to clear.
               {tf === '1m' ? ' Exchanges publish open interest every 5 minutes, so that line moves in steps.' : ''}
             </p>
           </section>

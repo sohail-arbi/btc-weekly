@@ -23,7 +23,6 @@ export const fmtAmount = (n) => {
 export const fmtSigned = (n) => `${n > 0 ? '+' : ''}${fmtAmount(n)}`;
 export const fmtFlowPrice = (n) => n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 0 : 2 });
 export const fmtTime = (ms) => new Date(ms).toISOString().slice(11, 16);
-export const fmtDay = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const fmtPkt = (ms) => fmtTime(ms + 5 * HOUR_MS);
 
 /** Splits a line where data is missing instead of drawing across the gap */
@@ -90,7 +89,7 @@ export default function FlowChart({ points, highlight, onHighlight }) {
   const [a, b] = shown ?? [0, n - 1];
   const line = (seg, y) => seg.map(([i, v]) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   const spanHours = n > 1 ? (points[n - 1].time - points[0].time) / HOUR_MS : 0;
-  const every = (spanHours > 30 ? 12 : 3) * (width < 560 ? 2 : 1);
+  const every = (spanHours > 8 ? 3 : 1) * (width < 560 ? 2 : 1);
   const ticks = points
     .map((p, i) => [p.time, i])
     .filter(([t]) => t % (every * HOUR_MS) === 0);
@@ -173,12 +172,12 @@ export default function FlowChart({ points, highlight, onHighlight }) {
         ))}
         {hp && <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={height - M.bottom} className="flow-cross" />}
         {ticks.map(([t, i]) => (
-          <text key={t} x={clamp(x(i), 16, width - 16)} y={height - 6} textAnchor="middle" className="wk-axis">{spanHours > 30 && t % (24 * HOUR_MS) === 0 ? fmtDay(t) : fmtTime(t)}</text>
+          <text key={t} x={clamp(x(i), 16, width - 16)} y={height - 6} textAnchor="middle" className="wk-axis">{fmtTime(t)}</text>
         ))}
       </svg>
       {hp && !drag && (
         <div className="flow-tip" style={x(hover) > width / 2 ? { right: width - x(hover) + 12 } : { left: x(hover) + 12 }}>
-          <strong>{spanHours > 30 ? `${fmtDay(hp.time)}, ` : ''}{fmtTime(hp.time)} UTC / {fmtPkt(hp.time)} PKT</strong>
+          <strong>{fmtTime(hp.time)} UTC / {fmtPkt(hp.time)} PKT</strong>
           {hp.price !== null && <span>Price <b>{fmtFlowPrice(hp.price)}</b></span>}
           {hp.perpCvd !== null && <span>Perps CVD <b>{fmtSigned(hp.perpCvd)}</b></span>}
           {hp.binanceSpotCvd !== null && <span>Binance spot CVD <b>{fmtSigned(hp.binanceSpotCvd)}</b></span>}

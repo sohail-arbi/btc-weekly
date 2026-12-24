@@ -2,7 +2,6 @@ const MINUTE_MS = 60000;
 export const HOUR_MS = 3600000;
 const DAY_MS = 24 * HOUR_MS;
 
-export type RangeId = 'last24' | 'today' | 'yesterday' | 'days3';
 export type TimeframeId = '1m' | '5m' | '15m' | '30m' | '1h';
 
 export const TIMEFRAMES: Record<TimeframeId, number> = {
@@ -50,13 +49,9 @@ export interface FlowSeries {
   oiSources: string[];
 }
 
-export function rangeFor(id: RangeId, nowMs: number): { from: number; to: number } {
-  const today = Math.floor(nowMs / DAY_MS) * DAY_MS;
-  if (id === 'today') return { from: today, to: nowMs };
-  if (id === 'yesterday') return { from: today - DAY_MS, to: today };
-  // Start on a full hour, because spot flow is loaded hour by hour
-  const hours = id === 'days3' ? 71 : 23;
-  return { from: Math.floor(nowMs / HOUR_MS) * HOUR_MS - hours * HOUR_MS, to: nowMs };
+/** The current UTC day, from 00:00 until now */
+export function todayRange(nowMs: number): { from: number; to: number } {
+  return { from: Math.floor(nowMs / DAY_MS) * DAY_MS, to: nowMs };
 }
 
 export function hoursIn(from: number, to: number): number[] {

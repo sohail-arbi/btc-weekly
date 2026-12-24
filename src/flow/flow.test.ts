@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOUR_MS, TIMEFRAMES, buildSeries, parseBinanceKlines, rangeFor } from './flow.ts';
+import { HOUR_MS, TIMEFRAMES, buildSeries, parseBinanceKlines, todayRange } from './flow.ts';
 import type { SpotHour } from './flow.ts';
 
 const STEP_MS = TIMEFRAMES['5m'];
@@ -52,10 +52,9 @@ test('without Binance the price comes from Coinbase', () => {
   assert.equal(s.points[5].perpCvd, null);
 });
 
-test('last 24 hours starts on a full hour', () => {
-  const r = rangeFor('last24', FROM + 90 * 60000);
-  assert.equal(r.from % HOUR_MS, 0);
-  assert.equal(r.to - r.from, 23.5 * HOUR_MS);
+test('today runs from 00:00 UTC until now', () => {
+  const now = FROM + 90 * 60000;
+  assert.deepEqual(todayRange(now), { from: FROM, to: now });
 });
 
 test('every timeframe ends at the same Coinbase total', () => {
