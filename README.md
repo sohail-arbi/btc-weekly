@@ -3,7 +3,7 @@
 Three crypto analysis tools built with Next.js.
 
 - **Daily & Weekly Predictor** (`/`): finds past days or weeks whose low or high formed at a similar price and time, and shows how often it held and how they finished. Drag the box on the chart to change the match.
-- **Order Flow** (`/flow`): price, perp and spot CVD, and open interest. Perps come from Binance (called from the browser), open interest from Binance and Bybit, and separate spot CVD lines from Binance and Coinbase, on 1m to 1h candles.
+- **Order Flow** (`/flow`): price, perp and spot CVD, and open interest. Perps come from Binance (called from the browser), open interest from Binance, and separate spot CVD lines from Binance and Coinbase, on 1m to 1h candles.
 - **EMA × VWAP Coin Finder** (`/ema-vwap`): scans the 300+ most traded Binance coins (no stables or tokenised stocks) and 200 forex/metal pairs on 4H and 1D for the EMA 200 lining up with weekly, monthly, quarterly or yearly VWAP.
 
 ## Run it

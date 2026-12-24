@@ -10,8 +10,8 @@ const COINBASE_SPOT = { key: 'coinbaseCvd', cls: 'coinbase', label: 'Coinbase sp
 const PANELS = [
   { id: 'price', title: 'Price', h: 240, lines: [{ key: 'price', cls: 'main' }] },
   { id: 'binance', title: 'Binance CVD, perps and spot', h: 180, lines: [PERPS, BINANCE_SPOT], zero: true },
+  { id: 'oi', title: 'Binance open interest', h: 140, lines: [{ key: 'oi', cls: 'main' }] },
   { id: 'spot', title: 'Spot CVD, Binance and Coinbase', h: 180, lines: [BINANCE_SPOT, COINBASE_SPOT], zero: true },
-  { id: 'oi', title: 'Open interest', h: 140, lines: [{ key: 'oi', cls: 'main' }] },
 ];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 

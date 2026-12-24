@@ -1,8 +1,8 @@
-import { TIMEFRAMES, parseBinanceKlines, parseBinanceOi, parseBybitOi } from '@/flow/flow';
+import { TIMEFRAMES, parseBinanceKlines, parseBinanceOi } from '@/flow/flow';
 
 /**
- * Binance futures and Bybit are called from the visitor's browser, not from our server.
- * Both refuse some countries, and hosting is often in one of them.
+ * Binance futures is called from the visitor's browser, not from our server.
+ * It refuses some countries, and hosting is often in one of them.
  */
 async function getJson(url, signal) {
   const timeout = AbortSignal.timeout(12000);
@@ -40,20 +40,6 @@ export async function fetchBinanceOi(symbol, tf, from, to, signal) {
     getJson(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${symbol}&period=${period}&startTime=${a}&endTime=${b}&limit=500`, signal)
   );
   return parseBinanceOi(rows);
-}
-
-export async function fetchBybitOi(symbol, tf, from, to, signal) {
-  const period = oiPeriod(tf);
-  const interval = period === '1h' ? '1h' : period.replace('m', 'min');
-  const rows = await getPages(from, to, TIMEFRAMES[period], 200, async (a, b) => {
-    const json = await getJson(
-      `https://api.bybit.com/v5/market/open-interest?category=linear&symbol=${symbol}&intervalTime=${interval}&startTime=${a}&endTime=${b}&limit=200`,
-      signal
-    );
-    if (json.retCode !== 0) throw new Error(json.retMsg || 'Bybit error');
-    return json.result?.list ?? [];
-  });
-  return parseBybitOi(rows);
 }
 
 const SPOT_PREFIX = 'wolf_spot_flow_v2:';

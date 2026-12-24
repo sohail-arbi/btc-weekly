@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { TIMEFRAMES, buildSeries, hoursIn, chartRange } from '@/flow/flow';
-import { fetchBinanceOi, fetchBybitOi, fetchBinanceSpotBars, fetchPerpBars, fetchSpotHour, readSpotCache } from '@/flow/sources';
+import { fetchBinanceOi, fetchBinanceSpotBars, fetchPerpBars, fetchSpotHour, readSpotCache } from '@/flow/sources';
 import FlowChart, { fmtFlowPrice } from '@/components/FlowChart';
 import SiteHeader from '@/components/SiteHeader';
 
@@ -12,7 +12,7 @@ const COINS = [
   { symbol: 'SOLUSDT', product: 'SOL-USD', name: 'Solana', unit: 'SOL' },
 ];
 const REFRESH_MS = 60000;
-const EMPTY = { perp: null, binanceSpot: null, binanceOi: null, bybitOi: null, spot: {}, errors: {}, settled: {} };
+const EMPTY = { perp: null, binanceSpot: null, binanceOi: null, spot: {}, errors: {}, settled: {} };
 
 function Toggle({ label, options, value, onChange }) {
   return (
@@ -84,7 +84,6 @@ function useFlowData(coin, tf) {
         load('perp', fetchPerpBars(coin.symbol, tf, range.from, range.to, signal)),
         load('binanceSpot', fetchBinanceSpotBars(coin.symbol, tf, range.from, range.to, signal)),
         load('binanceOi', fetchBinanceOi(coin.symbol, tf, range.from, range.to, signal)),
-        load('bybitOi', fetchBybitOi(coin.symbol, tf, range.from, range.to, signal)),
         Promise.all([worker(), worker()]).then(() =>
           patch((s) => ({ errors: { ...s.errors, spot: spotError }, settled: { ...s.settled, spot: true } }))
         ),
@@ -115,7 +114,7 @@ export default function OrderFlow() {
   const series = useMemo(
     () =>
       data?.range
-        ? buildSeries(data.range.from, data.range.to, data.perp, { Binance: data.binanceOi, Bybit: data.bybitOi }, data.binanceSpot, Object.values(data.spot), TIMEFRAMES[tf])
+        ? buildSeries(data.range.from, data.range.to, data.perp, data.binanceOi, data.binanceSpot, Object.values(data.spot), TIMEFRAMES[tf])
         : null,
     [data, tf]
   );
@@ -140,7 +139,6 @@ export default function OrderFlow() {
   const failed = [
     ['Binance perps', 'perp'],
     ['Binance open interest', 'binanceOi'],
-    ['Bybit open interest', 'bybitOi'],
     ['Binance spot', 'binanceSpot'],
     ['Coinbase spot', 'spot'],
   ].filter(([, name]) => status(name) === 'error').map(([label]) => label);
@@ -189,7 +187,7 @@ export default function OrderFlow() {
             )}
             <p className="wk-note">
               Yesterday and today in one line. A new day starts at 00:00 UTC (05:00 PKT). Times are UTC, amounts in {coin.unit}. Drag to highlight part of the chart, click to clear.
-              {tf === '1m' ? ' Exchanges publish open interest every 5 minutes, so that line moves in steps.' : ''}
+              {tf === '1m' ? ' Binance publishes open interest every 5 minutes, so that line moves in steps.' : ''}
             </p>
           </section>
         </div>

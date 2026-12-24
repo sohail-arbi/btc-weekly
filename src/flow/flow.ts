@@ -11,7 +11,7 @@ export const TIMEFRAMES: Record<TimeframeId, number> = {
   '30m': 30 * MINUTE_MS,
   '1h': HOUR_MS,
 };
-/** Exchanges publish open interest every 5 minutes at best */
+/** Binance publishes open interest every 5 minutes at best */
 export const MIN_OI_STEP_MS = 5 * MINUTE_MS;
 
 export interface FlowBar {
@@ -46,7 +46,6 @@ export interface FlowPoint {
 export interface FlowSeries {
   points: FlowPoint[];
   priceSource: 'Binance perp' | 'Binance spot' | 'Coinbase spot' | null;
-  oiSources: string[];
 }
 
 /** From yesterday 00:00 UTC until now, as one stretch, so CVD never restarts at midnight */
@@ -69,10 +68,6 @@ export function parseBinanceOi(rows: { timestamp: number; sumOpenInterest: strin
   return rows.map((r) => ({ time: Number(r.timestamp), oi: Number(r.sumOpenInterest) }));
 }
 
-export function parseBybitOi(rows: { timestamp: string; openInterest: string }[]): OiPoint[] {
-  return rows.map((r) => ({ time: Number(r.timestamp), oi: Number(r.openInterest) }));
-}
-
 /** Latest reading at or before each step, if it is at most 15 minutes (or one step) old */
 function alignOi(points: OiPoint[], times: number[], stepMs: number): (number | null)[] {
   const sorted = [...points].sort((a, b) => a.time - b.time);
@@ -88,7 +83,7 @@ export function buildSeries(
   from: number,
   to: number,
   perp: FlowBar[] | null,
-  oi: Record<string, OiPoint[] | null>,
+  oi: OiPoint[] | null,
   binanceSpot: FlowBar[] | null,
   coinbase: SpotHour[],
   stepMs: number = TIMEFRAMES['5m']
@@ -99,9 +94,7 @@ export function buildSeries(
   const binanceSpotBy = new Map((binanceSpot ?? []).map((b) => [b.time, b]));
   const spotBy = new Map(coinbase.map((h) => [h.start, h]));
 
-  // Only add exchanges together where every one of them has a value, so a gap never looks like an OI drop
-  const oiSources = Object.keys(oi).filter((k) => oi[k]?.length);
-  const aligned = oiSources.map((k) => alignOi(oi[k]!, times, stepMs));
+  const alignedOi = alignOi(oi ?? [], times, stepMs);
 
   // While spot hours are still loading, use only the unbroken stretch up to the latest one
   let spotFrom = Infinity;
@@ -125,19 +118,17 @@ export function buildSeries(
     const sum = (list: number[]) => list.slice(slot, slot + slots).reduce((a, b) => a + b, 0);
     const spotOn = time >= spotFrom && hour !== undefined;
     if (spotOn) spotSum += sum(hour.delta);
-    const values = aligned.map((a) => a[i]);
     return {
       time,
       price: hasPerp ? (bar?.close ?? null) : (spotBar?.close ?? hour?.close.slice(slot, slot + slots).findLast((v) => v !== null) ?? null),
       perpCvd: bar ? perpSum : null,
       binanceSpotCvd: spotBar ? binanceSpotSum : null,
       coinbaseCvd: spotOn ? spotSum : null,
-      oi: values.length && values.every((v) => v !== null) ? (values as number[]).reduce((a, b) => a + b, 0) : null,
+      oi: alignedOi[i],
     };
   });
   return {
     points,
     priceSource: hasPerp ? 'Binance perp' : binanceSpotBy.size ? 'Binance spot' : coinbase.length ? 'Coinbase spot' : null,
-    oiSources,
   };
 }
