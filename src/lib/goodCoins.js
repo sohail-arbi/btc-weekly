@@ -1,4 +1,4 @@
-/** Established coins with a real history and steady volume. No memecoins except DOGE. Edit this list to change what Range Breaks scans. */
+/** Established coins with a real history and steady volume. No memecoins except DOGE. Range Breaks always scans these, then fills up to 150 with the most traded coins. */
 export const GOOD_COINS = [
   'BTC', 'ETH', 'BNB', 'SOL', 'XRP', 'ADA', 'DOGE', 'AVAX', 'LINK', 'LTC',
   'DOT', 'TRX', 'BCH', 'NEAR', 'UNI', 'AAVE', 'ATOM', 'XLM', 'HBAR', 'SUI',

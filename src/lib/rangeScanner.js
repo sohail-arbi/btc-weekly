@@ -3,6 +3,7 @@ import { GOOD_COINS } from './goodCoins.js';
 import { MAX_AGE, findBreak } from './rangeEngine.js';
 
 const HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
+const COINS = 150;
 const WORKERS = 20;
 const BARS = 200;
 const STEP_MS = { '15m': 900000, '1h': 3600000 };
@@ -62,8 +63,10 @@ async function scanCoin(coin, tf, now) {
 }
 
 export async function scanRanges() {
+  // Established coins are always in; the rest of the places go to the most traded ones
   const good = new Set(GOOD_COINS);
-  const coins = (await fetchTopCoins(1000)).filter((c) => good.has(c.base));
+  const ranked = await fetchTopCoins(1000);
+  const coins = [...ranked.filter((c) => good.has(c.base)), ...ranked.filter((c) => !good.has(c.base))].slice(0, COINS);
   const now = Date.now();
   const queue = coins.flatMap((coin) => [[coin, '15m'], [coin, '1h']]);
   const items = [];

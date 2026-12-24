@@ -161,7 +161,7 @@ export default function RangeScanner() {
             <section className="wk-card">
               <h1 className="wk-head">Range breaks</h1>
               <p className="wk-sub">
-                Established coins that moved sideways and then closed a candle outside the range. A coin is listed as soon as that candle closes, and stays for 24 candles.
+                Top 150 coins that moved sideways and then closed a candle outside the range. A coin is listed as soon as that candle closes, and stays for 24 candles.
               </p>
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['15m', '15m'], ['1h', '1h']]} value={filters.tf} onChange={set('tf')} />
@@ -182,7 +182,7 @@ export default function RangeScanner() {
                 ) : (
                   <>
                     <div className="loading-spinner" />
-                    <p>Scanning established coins on 15m and 1h...</p>
+                    <p>Scanning the top 150 coins on 15m and 1h...</p>
                   </>
                 )}
               </div>
