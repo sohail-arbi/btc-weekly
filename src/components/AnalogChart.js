@@ -539,7 +539,7 @@ export default function AnalogChart({
           lineWidth: lvl.percentile === 50 ? 2 : 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: `${lvl.percentile}% hit`,
+          title: `${100 - lvl.percentile}% hit`,
         });
       });
     }

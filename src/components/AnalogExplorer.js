@@ -175,7 +175,7 @@ function MetricAccordion({ title, metrics, cutoffUtc, expanded, onToggle, isDeta
                     borderRadius: 5,
                   }}
                 >
-                  <span style={{ color: 'var(--text-secondary)' }}>{lvl.percentile}% of break days hit</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{100 - lvl.percentile}% of break days hit</span>
                   <span style={{ color: '#fff', fontWeight: 700 }}>
                     {formatPricePlain(lvl.price)}{' '}
                     <span style={{ color: accent, fontSize: '0.66rem' }}>
