@@ -1,0 +1,6 @@
+.range-chart { display: block; width: 100%; height: auto; margin: 4px 0 8px; }
+.range-box { fill: rgba(239, 233, 223, 0.07); stroke: var(--text-muted); stroke-width: 0.8; stroke-dasharray: 4 3; }
+.range-edge { stroke: var(--border-bright); stroke-width: 0.8; stroke-dasharray: 2 4; }
+.range-up { fill: var(--text-primary); }
+.range-down { fill: var(--text-muted); }
+.range-break { fill: var(--gold); }

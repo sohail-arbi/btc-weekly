@@ -178,3 +178,11 @@ input:focus-visible {
 input[type='checkbox'] {
   accent-color: var(--gold);
 }
+@media (max-width: 480px) {
+  .mobile-tool-link {
+    padding: 6px 4px;
+  }
+  .mobile-tool-link svg {
+    display: none;
+  }
+}
