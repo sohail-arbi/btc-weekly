@@ -1,8 +1,8 @@
 import { fetchTopCoins } from './coinUniverse.js';
+import { GOOD_COINS } from './goodCoins.js';
 import { MAX_AGE, findBreak } from './rangeEngine.js';
 
 const HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
-const COINS = 320;
 const WORKERS = 20;
 const BARS = 200;
 const STEP_MS = { '15m': 900000, '1h': 3600000 };
@@ -62,7 +62,8 @@ async function scanCoin(coin, tf, now) {
 }
 
 export async function scanRanges() {
-  const coins = await fetchTopCoins(COINS);
+  const good = new Set(GOOD_COINS);
+  const coins = (await fetchTopCoins(1000)).filter((c) => good.has(c.base));
   const now = Date.now();
   const queue = coins.flatMap((coin) => [[coin, '15m'], [coin, '1h']]);
   const items = [];

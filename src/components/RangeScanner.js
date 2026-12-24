@@ -161,7 +161,7 @@ export default function RangeScanner() {
             <section className="wk-card">
               <h1 className="wk-head">Range breaks</h1>
               <p className="wk-sub">
-                Coins that moved sideways and then closed a candle outside the range. A coin is listed as soon as that candle closes, and stays for 24 candles.
+                Established coins that moved sideways and then closed a candle outside the range. A coin is listed as soon as that candle closes, and stays for 24 candles.
               </p>
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['15m', '15m'], ['1h', '1h']]} value={filters.tf} onChange={set('tf')} />
@@ -169,7 +169,7 @@ export default function RangeScanner() {
                 <Choice label="Stage" options={[['all', 'All'], ['broke', 'Just broke'], ['outside', 'Still outside'], ['back', 'Back inside'], ['away', 'Moved away']]} value={filters.stage} onChange={set('stage')} />
                 <label className="scan-choice">
                   <span>Search</span>
-                  <input type="search" value={query} placeholder="BTC, BNB, LISTA" onChange={(e) => setQuery(e.target.value)} />
+                  <input type="search" value={query} placeholder="BTC, BNB, LINK" onChange={(e) => setQuery(e.target.value)} />
                 </label>
               </div>
             </section>
@@ -182,7 +182,7 @@ export default function RangeScanner() {
                 ) : (
                   <>
                     <div className="loading-spinner" />
-                    <p>Scanning over 300 coins on 15m and 1h...</p>
+                    <p>Scanning established coins on 15m and 1h...</p>
                   </>
                 )}
               </div>
