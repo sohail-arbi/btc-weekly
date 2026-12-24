@@ -10,11 +10,23 @@ const STAGES = {
   back: { below: 'Back inside after breaking below', above: 'Back inside after breaking above', color: 'var(--text-primary)' },
   away: { below: 'Moved away below', above: 'Moved away above', color: 'var(--text-secondary)' },
 };
+const EXCHANGES = {
+  binance: ['Binance', 'BINANCE'],
+  okx: ['OKX', 'OKX'],
+  gate: ['Gate', 'GATE'],
+  kucoin: ['KuCoin', 'KUCOIN'],
+  bitget: ['Bitget', 'BITGET'],
+  whitebit: ['WhiteBIT', 'WHITEBIT'],
+};
 const DEFAULTS = { tf: 'all', side: 'all', stage: 'all' };
 
 function fmtPrice(n) {
   if (n >= 10000) return n.toLocaleString('en-US', { maximumFractionDigits: 0 });
   return Number(n.toPrecision(5)).toLocaleString('en-US', { maximumFractionDigits: 12 });
+}
+
+function fmtVolume(n) {
+  return `$${n.toLocaleString('en-US', { notation: 'compact', maximumSignificantDigits: 2 })}`;
 }
 
 function fmtAgo(ms) {
@@ -74,14 +86,15 @@ function MiniChart({ item }) {
 function RangeCard({ item, now }) {
   const stage = STAGES[item.stage];
   const below = item.side === 'below';
-  const chart = `https://www.tradingview.com/chart/?symbol=BINANCE:${item.symbol}&interval=${item.tf === '1h' ? 60 : 15}`;
+  const [exchange, tvName] = EXCHANGES[item.source];
+  const chart = `https://www.tradingview.com/chart/?symbol=${tvName}:${encodeURIComponent(item.base)}USDT&interval=${item.tf === '1h' ? 60 : 15}`;
   const hours = (item.length * (item.tf === '1h' ? 60 : 15)) / 60;
   return (
     <article className="scan-card">
       <header>
         <div>
           <strong>{item.base}/USDT</strong>
-          <small> {item.tf}, #{item.volumeRank} by volume</small>
+          <small> {item.tf}, {exchange}, {fmtVolume(item.dayVolume)} a day</small>
         </div>
         <a href={chart} target="_blank" rel="noopener noreferrer">Chart</a>
       </header>
@@ -148,7 +161,7 @@ export default function RangeScanner() {
         (filters.tf === 'all' || i.tf === filters.tf) &&
         (filters.side === 'all' || i.side === filters.side) &&
         (filters.stage === 'all' || i.stage === filters.stage) &&
-        (!q || i.symbol.toLowerCase().includes(q))
+        (!q || `${i.base}usdt ${i.former ?? ''}`.toLowerCase().includes(q))
     );
   }, [data, filters, query]);
 
@@ -161,7 +174,7 @@ export default function RangeScanner() {
             <section className="wk-card">
               <h1 className="wk-head">Range breaks</h1>
               <p className="wk-sub">
-                Top 150 coins that moved sideways and then closed a candle outside the range. A coin is listed as soon as that candle closes, and stays for 24 candles.
+                Coins from your list that moved sideways and then closed a candle outside the range. A coin is listed as soon as that candle closes, and stays for 24 candles.
               </p>
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['15m', '15m'], ['1h', '1h']]} value={filters.tf} onChange={set('tf')} />
@@ -182,7 +195,7 @@ export default function RangeScanner() {
                 ) : (
                   <>
                     <div className="loading-spinner" />
-                    <p>Scanning the top 150 coins on 15m and 1h...</p>
+                    <p>Scanning your coins on 15m and 1h...</p>
                   </>
                 )}
               </div>
@@ -195,7 +208,7 @@ export default function RangeScanner() {
                 </p>
                 {items.length ? (
                   <div className="scan-grid">
-                    {items.map((i) => <RangeCard key={`${i.symbol}${i.tf}`} item={i} now={now} />)}
+                    {items.map((i) => <RangeCard key={`${i.base}${i.tf}`} item={i} now={now} />)}
                   </div>
                 ) : (
                   <div className="wk-card wk-state">

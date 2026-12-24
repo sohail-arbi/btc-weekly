@@ -20,6 +20,6 @@ export async function GET(request) {
     return NextResponse.json({ success: true, ...latest }, { headers: { 'Cache-Control': 'public, max-age=0, s-maxage=45' } });
   } catch (err) {
     console.error('[ranges]', err?.message);
-    return NextResponse.json({ success: false, error: 'Binance did not answer. Try again shortly.' }, { status: 502 });
+    return NextResponse.json({ success: false, error: 'The exchanges did not answer. Try again shortly.' }, { status: 502 });
   }
 }
