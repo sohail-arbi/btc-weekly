@@ -1,11 +1,11 @@
-import AnalogExplorer from '@/components/AnalogExplorer';
-import './analog.css';
+import OutcomePredictor from '@/components/OutcomePredictor';
+import './predictor.css';
 
 export const metadata = {
-  title: 'Analog Day Explorer — Wolf Terminal',
-  description: 'BTC intraday Analog Day Explorer (up to 5y lookback) and EMA 200 × VWAP Coin Finder.',
+  title: 'Daily & Weekly Predictor — Wolf Terminal',
+  description: 'Compare today or this week with past ones whose low or high formed at a similar price and time.',
 };
 
 export default function HomePage() {
-  return <AnalogExplorer />;
+  return <OutcomePredictor />;
 }

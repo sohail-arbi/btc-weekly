@@ -41,7 +41,9 @@ function aggregateCandlesByMinutes(candles, targetMinutes = 45, minLeadingBars =
   return result;
 }
 
-export const CONFLUENCE_ENGINE_VERSION = 5;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+export const CONFLUENCE_ENGINE_VERSION = 6;
 export const CONFLUENCE_TIMEFRAMES = ['4h', '1d'];
 export const MAX_FOREX_DISTANCE_PIPS = 300; // User cutoff: Forex setups > 300 pips from EMA200 / VWAP are disqualified
 export const VWAP_ANCHORS = ['week', 'month', 'quarter', 'year'];
@@ -447,7 +449,7 @@ async function fetchForex1hKlineSeries(yfSymbol) {
   const hosts = ['https://query2.finance.yahoo.com', 'https://query1.finance.yahoo.com'];
   for (const host of hosts) {
     try {
-      const url = `${host}/v8/finance/chart/${yfSymbol}?interval=1h&range=60d`;
+      const url = `${host}/v8/finance/chart/${yfSymbol}?interval=1h&range=6mo`;
       const res = await fetch(url, {
         headers: {
           'User-Agent':
@@ -500,7 +502,7 @@ async function fetchForexDailySeries(yfSymbol, base, quote) {
   const hosts = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
   for (const host of hosts) {
     try {
-      const url = `${host}/v8/finance/chart/${yfSymbol}?interval=1d&range=2y`;
+      const url = `${host}/v8/finance/chart/${yfSymbol}?interval=1d&range=5y`;
       const res = await fetch(url, {
         headers: {
           'User-Agent':
@@ -675,45 +677,58 @@ export function getVwapAnchorTimestamps(nowMs = Date.now()) {
 }
 
 /**
- * Calculate TradingView-compatible Anchored VWAP (src = hlc3 = (H + L + C) / 3)
+ * Calculate Anchored VWAP (src = hlc3).
+ * When the timeframe's candles start after the anchor (e.g. Yearly VWAP on 4H), the missing
+ * days are filled from daily candles. Returns null if the anchor period cannot be covered.
  */
-function computeAnchoredVwap(anchorStart, candlesTf, candles4h, candles12h) {
+export function computeAnchoredVwap(anchorStart, candlesTf, candles1d) {
   if (!candlesTf || candlesTf.length === 0) return null;
 
   let cumPV = 0;
   let cumVol = 0;
-  const tfStart = candlesTf[0].time;
+  const add = (b, scale = 1) => {
+    if (!(b.vol > 0)) return;
+    cumPV += ((b.high + b.low + b.close) / 3) * b.vol * scale;
+    cumVol += b.vol * scale;
+  };
 
-  if (anchorStart < tfStart) {
-    const start4h = candles4h && candles4h.length > 0 ? candles4h[0].time : tfStart;
-    if (anchorStart < start4h && candles12h && candles12h.length > 0) {
-      const upper12h = Math.min(start4h, tfStart);
-      for (const b of candles12h) {
-        if (b.time >= anchorStart && b.time < upper12h && b.vol > 0) {
-          const hlc3 = (b.high + b.low + b.close) / 3;
-          cumPV += hlc3 * b.vol;
-          cumVol += b.vol;
-        }
+  let tfFrom = anchorStart;
+  if (anchorStart < candlesTf[0].time && candlesTf !== candles1d) {
+    if (!candles1d || candles1d.length === 0) return null;
+
+    // Switch from daily to timeframe candles at the first full UTC day.
+    // Rounding handles forex daily bars stamped slightly off UTC midnight.
+    const dayIdx = (t) => Math.round(t / ONE_DAY_MS);
+    const switchDay = Math.ceil(candlesTf[0].time / ONE_DAY_MS);
+    tfFrom = switchDay * ONE_DAY_MS;
+
+    // Forex uses synthetic volume (1 per bar), so weight daily bars to match timeframe bars.
+    const tfVolByDay = new Map();
+    for (const b of candlesTf) {
+      const d = Math.floor(b.time / ONE_DAY_MS);
+      tfVolByDay.set(d, (tfVolByDay.get(d) || 0) + (b.vol || 0));
+    }
+    let tfVol = 0;
+    let dailyVol = 0;
+    for (const b of candles1d) {
+      const d = dayIdx(b.time);
+      if (d >= switchDay && tfVolByDay.has(d) && b.vol > 0) {
+        tfVol += tfVolByDay.get(d);
+        dailyVol += b.vol;
       }
     }
+    if (!(tfVol > 0) || !(dailyVol > 0)) return null;
+    const scale = tfVol / dailyVol;
 
-    if (candles4h && candles4h.length > 0 && tfStart > candles4h[0].time) {
-      for (const b of candles4h) {
-        if (b.time >= anchorStart && b.time < tfStart && b.vol > 0) {
-          const hlc3 = (b.high + b.low + b.close) / 3;
-          cumPV += hlc3 * b.vol;
-          cumVol += b.vol;
-        }
-      }
+    const anchorDay = dayIdx(anchorStart);
+    for (const b of candles1d) {
+      const d = dayIdx(b.time);
+      if (d >= anchorDay && d < switchDay) add(b, scale);
     }
   }
 
   for (const b of candlesTf) {
-    if (b.time >= anchorStart && b.vol > 0) {
-      const hlc3 = (b.high + b.low + b.close) / 3;
-      cumPV += hlc3 * b.vol;
-      cumVol += b.vol;
-    }
+    if (b.time >= tfFrom) add(b);
   }
 
   return cumVol > 0 ? cumPV / cumVol : null;
@@ -728,7 +743,6 @@ export function analyzeAssetConfluence(
   asset,
   candles4h,
   candles1d,
-  candles12h,
   nowMs = Date.now()
 ) {
   if (!candles4h || candles4h.length < 200) {
@@ -774,8 +788,7 @@ export function analyzeAssetConfluence(
       const vwapVal = computeAnchoredVwap(
         anchors[anchorKey],
         tfCandles,
-        candles4h,
-        candles12h
+        candles1d
       );
       vwaps[anchorKey] = vwapVal;
 
@@ -1012,10 +1025,10 @@ export async function scanAllEmaVwapConfluence() {
       const batch = cryptoUniverse.slice(i, i + BATCH_SIZE);
       const promises = batch.map(async (coin) => {
         const [candles4h, candles1d] = await Promise.all([
-          fetchCryptoKlineSeries(coin.symbol, '240', 500),
-          fetchCryptoKlineSeries(coin.symbol, 'D', 365),
+          fetchCryptoKlineSeries(coin.symbol, '240', 1000),
+          fetchCryptoKlineSeries(coin.symbol, 'D', 1000),
         ]);
-        return analyzeAssetConfluence(coin, candles4h, candles1d, null, scanTime);
+        return analyzeAssetConfluence(coin, candles4h, candles1d, scanTime);
       });
       const settled = await Promise.allSettled(promises);
       for (const r of settled) {
@@ -1160,7 +1173,6 @@ export async function scanAllEmaVwapConfluence() {
         },
         candles4h,
         candles1d,
-        null,
         scanTime
       );
       if (analyzed) out.push(analyzed);

@@ -1,6 +1,6 @@
-import Link from 'next/link';
+import SiteHeader from '@/components/SiteHeader';
 import EmaVwapConfluence from '@/components/EmaVwapConfluence';
-import { IconBlackFlag, IconClock, IconLayers, IconShield } from '@/components/Icons';
+import { IconBlackFlag, IconShield } from '@/components/Icons';
 
 export const metadata = {
   title: 'EMA × VWAP Coin Finder — Wolf Terminal',
@@ -10,40 +10,7 @@ export const metadata = {
 export default function EmaVwapPage() {
   return (
     <div className="app-shell">
-      <header className="header">
-        <div className="container">
-          <div className="header-inner">
-            <Link href="/" className="logo" style={{ textDecoration: 'none' }}>
-              <div className="logo-icon"><IconBlackFlag size={20} /></div>
-              <div className="logo-text"><h1>Wolf Terminal</h1></div>
-            </Link>
-
-            <nav className="header-nav">
-              <Link href="/" className="header-nav-link" style={{ textDecoration: 'none' }}>
-                <IconClock size={13} color="var(--text-muted)" />
-                <span>Analog Day Explorer</span>
-              </Link>
-              <Link href="/ema-vwap" className="header-nav-link active" style={{ textDecoration: 'none' }}>
-                <IconLayers size={13} color="var(--accent)" />
-                <span>EMA × VWAP Coin Finder</span>
-              </Link>
-            </nav>
-
-            <div className="header-right" />
-          </div>
-
-          <nav className="mobile-tool-nav" aria-label="Tools">
-            <Link href="/" className="mobile-tool-link">
-              <IconClock size={13} color="var(--text-muted)" />
-              <span>Analog Explorer</span>
-            </Link>
-            <Link href="/ema-vwap" className="mobile-tool-link active">
-              <IconLayers size={13} color="var(--accent)" />
-              <span>EMA × VWAP</span>
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <SiteHeader active="/ema-vwap" />
 
       <main className="main" style={{ flex: 1, padding: '20px 0 36px' }}>
         <div className="container">

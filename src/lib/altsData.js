@@ -40,9 +40,9 @@ export const ALTS_WHITELIST = [
   { symbol: 'KAITOUSDT', displaySymbol: 'KAITOUSDT.P', name: 'Kaito', yo: 0.5067, decimals: 4 },
   { symbol: 'LDOUSDT', displaySymbol: 'LDOUSDT.P', name: 'Lido DAO', yo: 0.5758, decimals: 4 },
   { symbol: 'LINKUSDT', displaySymbol: 'LINKUSDT.P', name: 'Chainlink', yo: 12.201, decimals: 3 },
-  { symbol: 'LITUSDT', displaySymbol: 'LITUSDT.P', name: 'Litentry', yo: 2.4822, decimals: 4 },
+  { symbol: 'LITUSDT', displaySymbol: 'LITUSDT.P', name: 'Lighter', yo: 2.4822, decimals: 4 },
   { symbol: 'LTCUSDT', displaySymbol: 'LTCUSDT.P', name: 'Litecoin', yo: 76.82, decimals: 2 },
-  { symbol: 'MONUSDT', displaySymbol: 'MONUSDT.P', name: 'Monster Protocol', yo: 0.022723, decimals: 5 },
+  { symbol: 'MONUSDT', displaySymbol: 'MONUSDT.P', name: 'Monad', yo: 0.022723, decimals: 5 },
   { symbol: 'NEARUSDT', displaySymbol: 'NEARUSDT.P', name: 'NEAR Protocol', yo: 1.5128, decimals: 3 },
   { symbol: 'ONDOUSDT', displaySymbol: 'ONDOUSDT.P', name: 'Ondo', yo: 0.3587, decimals: 4 },
   { symbol: 'OPUSDT', displaySymbol: 'OPUSDT.P', name: 'Optimism', yo: 0.2677, decimals: 5 },
@@ -64,7 +64,7 @@ export const ALTS_WHITELIST = [
   { symbol: 'VIRTUALUSDT', displaySymbol: 'VIRTUALUSDT.P', name: 'Virtuals Protocol', yo: 0.6447, decimals: 4 },
   { symbol: 'WIFUSDT', displaySymbol: 'WIFUSDT.P', name: 'dogwifhat', yo: 0.27, decimals: 4 },
   { symbol: 'WLDUSDT', displaySymbol: 'WLDUSDT.P', name: 'Worldcoin', yo: 0.4803, decimals: 4 },
-  { symbol: 'XPLUSDT', displaySymbol: 'XPLUSDT.P', name: 'XPLA', yo: 0.1613, decimals: 5 },
+  { symbol: 'XPLUSDT', displaySymbol: 'XPLUSDT.P', name: 'Plasma', yo: 0.1613, decimals: 5 },
   { symbol: 'ZECUSDT', displaySymbol: 'ZECUSDT.P', name: 'Zcash', yo: 511.7, decimals: 2 },
 ];
 
