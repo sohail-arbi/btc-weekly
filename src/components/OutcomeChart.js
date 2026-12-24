@@ -1,26 +1,26 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { STEP_HOURS, WEEK_HOURS, formatHoursIn, formatPrice } from '@/analog/weekly';
+import { formatHoursIn, formatPrice, sessionPath } from '@/analog/outcomes';
 
-const HISTORY_HOURS = 72;
 const M = { top: 14, right: 64, bottom: 62 };
 const HEIGHT = 520;
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-function weekLabel(ms) {
+function dateLabel(ms) {
   return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highlighted, boxIsManual, onBoxChange, onHoursChange }) {
+export default function OutcomeChart({ analysis, previous, visible, anchor, highlighted, boxIsManual, onBoxChange, onHoursChange }) {
   const wrapRef = useRef(null);
   const svgRef = useRef(null);
   const dragRef = useRef(null);
   const [width, setWidth] = useState(900);
-  const { target, snap, hours, box, side, latestHours, isPreviousWeek } = analysis;
+  const { period, target, snap, hours, box, side, latestHours, isPrevious } = analysis;
   const narrow = width < 560;
-  const history = narrow ? 24 : HISTORY_HOURS;
+  const total = period.hours;
+  const history = Math.round(total * (narrow ? 1 / 7 : 3 / 7));
 
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => setWidth(Math.max(300, Math.round(e.contentRect.width))));
@@ -29,25 +29,25 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
   }, []);
 
   const bars = useMemo(() => {
-    const before = prevWeek
-      ? prevWeek.bars.filter((b) => b.hour >= WEEK_HOURS - history).map((b) => ({ ...b, hour: b.hour - WEEK_HOURS }))
+    const before = previous
+      ? previous.bars.filter((b) => b.hour >= total - history).map((b) => ({ ...b, hour: b.hour - total }))
       : [];
     return [...before, ...target.bars];
-  }, [prevWeek, target, history]);
+  }, [previous, target, history, total]);
 
-  // Each line is redrawn on this week's prices, starting from the weekly open or from the price at hour N
+  // Each line is redrawn on current prices, starting from the open or from the price at hour N
   const lines = useMemo(
     () =>
       visible.map((m) => {
         const pts =
           anchor === 'open'
-            ? m.path.map((p) => [p.hour, target.open * (1 + p.pct / 100)])
-            : m.path
+            ? sessionPath(m.session, period).map((p) => [p.hour, target.open * (1 + p.pct / 100)])
+            : sessionPath(m.session, period)
                 .filter((p) => p.hour >= hours)
                 .map((p) => [p.hour, snap.now * ((1 + p.pct / 100) / (1 + m.snap.nowPct / 100))]);
         return { m, pts, end: pts[pts.length - 1][1] };
       }),
-    [visible, anchor, hours, snap.now, target.open]
+    [visible, anchor, hours, snap.now, target.open, period]
   );
 
   const boxLo = target.open * (1 + box.minPct / 100);
@@ -68,9 +68,9 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
 
   const plotW = width - M.right;
   const plotH = HEIGHT - M.top - M.bottom;
-  const x = (h) => ((h + history) / (WEEK_HOURS + history)) * plotW;
+  const x = (h) => ((h + history) / (total + history)) * plotW;
   const y = (p) => M.top + ((hi - p) / (hi - lo)) * plotH;
-  const hourAt = (px) => (px / plotW) * (WEEK_HOURS + history) - history;
+  const hourAt = (px) => (px / plotW) * (total + history) - history;
   const pctAt = (py) => ((hi - ((py - M.top) / plotH) * (hi - lo)) / target.open - 1) * 100;
 
   const rawStep = (hi - lo) / 7;
@@ -93,7 +93,8 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
     const d = dragRef.current;
     if (!d) return;
     const [px, py] = point(e);
-    const dh = Math.round(hourAt(px) - d.hour);
+    const dh = Math.round((hourAt(px) - d.hour) / period.barHours) * period.barHours;
+    const minSpan = period.barHours * 2;
     const dp = pctAt(py) - d.pct;
     const b = { ...d.box };
     if (d.mode === 'move') {
@@ -103,10 +104,10 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
       b.minPct += dp;
       b.maxPct += dp;
     } else {
-      if (d.mode.includes('l')) b.fromHour = clamp(b.fromHour + dh, 0, b.toHour - 2);
-      if (d.mode.includes('r')) b.toHour = clamp(b.toHour + dh, b.fromHour + 2, hours);
-      if (d.mode.includes('t')) b.maxPct = Math.max(b.minPct + 0.2, b.maxPct + dp);
-      if (d.mode.includes('b')) b.minPct = Math.min(b.maxPct - 0.2, b.minPct + dp);
+      if (d.mode.includes('l')) b.fromHour = clamp(b.fromHour + dh, 0, b.toHour - minSpan);
+      if (d.mode.includes('r')) b.toHour = clamp(b.toHour + dh, b.fromHour + minSpan, hours);
+      if (d.mode.includes('t')) b.maxPct = Math.max(b.minPct + 0.1, b.maxPct + dp);
+      if (d.mode.includes('b')) b.minPct = Math.min(b.maxPct - 0.1, b.minPct + dp);
     }
     onBoxChange(b);
   };
@@ -115,13 +116,23 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
   };
 
   const colorOf = (m) => (m.kept === (side === 'low') ? 'var(--bullish)' : 'var(--bearish)');
-  const barW = Math.max(1, (plotW / (WEEK_HOURS + history)) * 0.62);
+  const barW = Math.max(1, (plotW / (total + history)) * period.barHours * 0.62);
+  const half = period.barHours / 2;
+  const title = period.id === 'day' ? 'Daily' : 'Weekly';
   const ends = [...lines].sort((a, b) => b.end - a.end);
   const extremes = ends.length > 1 ? [ends[0], ends[ends.length - 1]] : ends;
-  const steps = Array.from({ length: WEEK_HOURS / STEP_HOURS - 1 }, (_, i) => (i + 1) * STEP_HOURS);
+  const steps = Array.from({ length: total / period.stepHours - 1 }, (_, i) => (i + 1) * period.stepHours);
+  const axis =
+    period.id === 'week'
+      ? DAYS.map((d, i) => ({
+          hour: i * 24 + 12,
+          text: narrow ? d[0] : `${d} ${new Date(target.startMs + i * 86400000).getUTCDate()}`,
+        }))
+      : [4, 8, 12, 16, 20].map((h) => ({ hour: h, text: narrow ? `${h}h` : `${String(h).padStart(2, '0')}:00` }));
   const endBase = anchor === 'open' ? target.open : snap.now;
+  const hitW = Math.min(24, x(period.stepHours) - x(0));
   const railY = HEIGHT - 34;
-  const maxStep = isPreviousWeek ? WEEK_HOURS : latestHours;
+  const maxStep = isPrevious ? total : latestHours;
 
   return (
     <div ref={wrapRef} className="wk-chart">
@@ -130,7 +141,7 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
         width={width}
         height={HEIGHT}
         role="group"
-        aria-label={`This week's price with ${visible.length} similar past weeks`}
+        aria-label={`This ${period.noun}'s price with ${visible.length} similar past ${period.noun}s`}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
@@ -141,14 +152,12 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
             <text x={plotW + 8} y={y(t) + 4} className="wk-axis">{formatPrice(t)}</text>
           </g>
         ))}
-        {DAYS.map((d, i) => (
-          <text key={d} x={x(i * 24 + 12)} y={HEIGHT - 6} textAnchor="middle" className="wk-axis">
-            {narrow ? d[0] : `${d} ${new Date(target.startMs + i * 86400000).getUTCDate()}`}
-          </text>
+        {axis.map(({ hour, text }) => (
+          <text key={hour} x={x(hour)} y={HEIGHT - 6} textAnchor="middle" className="wk-axis">{text}</text>
         ))}
 
         <line x1={x(0)} x2={x(0)} y1={M.top} y2={railY} stroke="var(--bullish)" />
-        <line x1={x(WEEK_HOURS)} x2={x(WEEK_HOURS)} y1={M.top} y2={railY} stroke="var(--bearish)" />
+        <line x1={x(total)} x2={x(total)} y1={M.top} y2={railY} stroke="var(--bearish)" />
         <line x1={x(hours)} x2={x(hours)} y1={M.top} y2={railY} stroke="var(--accent)" strokeWidth={2} />
 
         {lines.map(({ m, pts, end }) => {
@@ -161,7 +170,7 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
                 strokeWidth={on ? 2.5 : 1.2}
                 points={pts.map(([h, p]) => `${x(h).toFixed(1)},${y(p).toFixed(1)}`).join(' ')}
               />
-              <circle cx={x(WEEK_HOURS)} cy={y(end)} r={3.5} fill={colorOf(m)} />
+              <circle cx={x(total)} cy={y(end)} r={3.5} fill={colorOf(m)} />
             </g>
           );
         })}
@@ -171,18 +180,18 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
           const top = y(Math.max(b.open, b.close));
           return (
             <g key={b.hour} opacity={b.hour >= hours ? 0.55 : 1}>
-              <line x1={x(b.hour + 0.5)} x2={x(b.hour + 0.5)} y1={y(b.high)} y2={y(b.low)} stroke={c} />
-              <rect x={x(b.hour + 0.5) - barW / 2} y={top} width={barW} height={Math.max(1, y(Math.min(b.open, b.close)) - top)} fill={c} />
+              <line x1={x(b.hour + half)} x2={x(b.hour + half)} y1={y(b.high)} y2={y(b.low)} stroke={c} />
+              <rect x={x(b.hour + half) - barW / 2} y={top} width={barW} height={Math.max(1, y(Math.min(b.open, b.close)) - top)} fill={c} />
             </g>
           );
         })}
 
         {!highlighted && extremes.map(({ m, end }, i) => (
-          <text key={m.startMs} x={x(WEEK_HOURS) - 9} y={y(end) + (i ? 15 : -7)} textAnchor="end" className="wk-end">
+          <text key={m.startMs} x={x(total) - 9} y={y(end) + (i ? 15 : -7)} textAnchor="end" className="wk-end">
             <tspan fill={colorOf(m)} fontWeight="700">
               {end >= endBase ? '+' : ''}{((end / endBase - 1) * 100).toFixed(1)}%
             </tspan>{' '}
-            {weekLabel(m.startMs)}
+            {dateLabel(m.startMs)}
           </text>
         ))}
 
@@ -201,12 +210,12 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
             strokeDasharray={boxIsManual ? undefined : '5 4'}
             onPointerDown={(e) => startDrag('move', e)}
           >
-            <title>Drag to change which weeks match</title>
+            <title>{`Drag to change which ${period.noun}s match`}</title>
           </rect>
           {visible.map((m) => (
             <circle
               key={m.startMs}
-              cx={x((side === 'low' ? m.snap.lowHour : m.snap.highHour) + 0.5)}
+              cx={x((side === 'low' ? m.snap.lowHour : m.snap.highHour) + half)}
               cy={y(target.open * (1 + (side === 'low' ? m.snap.lowPct : m.snap.highPct) / 100))}
               r={highlighted === m.startMs ? 5 : 3}
               fill="var(--gold)"
@@ -222,13 +231,13 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
           ))}
         </g>
 
-        <text x={x(0) + 6} y={M.top + 10} className="wk-end">Weekly open</text>
-        <text x={x(WEEK_HOURS) - 6} y={M.top + 10} textAnchor="end" className="wk-end">Weekly close</text>
+        <text x={x(0) + 6} y={M.top + 10} className="wk-end">{title} open</text>
+        <text x={x(total) - 6} y={M.top + 10} textAnchor="end" className="wk-end">{title} close</text>
 
-        <line x1={x(0)} x2={x(WEEK_HOURS)} y1={railY} y2={railY} stroke="var(--border-bright)" strokeWidth={2} />
+        <line x1={x(0)} x2={x(total)} y1={railY} y2={railY} stroke="var(--border-bright)" strokeWidth={2} />
         {steps.map((h) => {
           const off = h > maxStep;
-          const label = `Compare at ${formatHoursIn(h)} into the week`;
+          const label = `Compare at ${formatHoursIn(h)} into the ${period.noun}`;
           return (
             <g
               key={h}
@@ -248,8 +257,8 @@ export default function WeeklyChart({ analysis, prevWeek, visible, anchor, highl
               style={{ cursor: off ? 'default' : 'pointer', opacity: off ? 0.35 : 1 }}
             >
               <title>{off ? 'Not reached yet' : label}</title>
-              <rect x={x(h) - 10} y={railY - 16} width={20} height={32} fill="transparent" />
-              <circle cx={x(h)} cy={railY} r={h === hours ? 9 : 5} fill={h === hours ? 'var(--accent)' : 'var(--bg-chart)'} stroke={h === hours ? 'var(--accent)' : 'var(--text-muted)'} strokeWidth={1.5} />
+              <rect x={x(h) - hitW / 2} y={railY - 16} width={hitW} height={32} fill="transparent" />
+              <circle cx={x(h)} cy={railY} r={h === hours ? 8 : Math.min(5, hitW * 0.3)} fill={h === hours ? 'var(--accent)' : 'var(--bg-chart)'} stroke={h === hours ? 'var(--accent)' : 'var(--text-muted)'} strokeWidth={1.5} />
             </g>
           );
         })}

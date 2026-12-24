@@ -40,3 +40,5 @@
 .wk-table tr.on { background: var(--accent-dim); }
 .wk-table button { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
 .wk-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 80px 20px; text-align: center; color: var(--text-secondary); }
+.wk-select { display: flex; flex-direction: column; }
+.wk-select select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border-bright); background: var(--bg-card); color: var(--text-primary); font: inherit; font-size: 0.84rem; }

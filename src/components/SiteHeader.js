@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { IconBlackFlag, IconCalendar, IconClock, IconLayers } from '@/components/Icons';
 
 const TOOLS = [
-  { href: '/', label: 'Analog Day Explorer', short: 'Daily', Icon: IconClock },
-  { href: '/weekly', label: 'Weekly Predictor', short: 'Weekly', Icon: IconCalendar },
+  { href: '/', label: 'Analog Day Explorer', short: 'Explorer', Icon: IconClock },
+  { href: '/predictor', label: 'Daily & Weekly Predictor', short: 'Predictor', Icon: IconCalendar },
   { href: '/ema-vwap', label: 'EMA × VWAP Coin Finder', short: 'EMA × VWAP', Icon: IconLayers },
 ];
 
