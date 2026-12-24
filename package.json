@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test src/analog/engine.test.ts src/lib/confluenceEngine.test.mjs"
+    "test": "node --test src/analog/engine.test.ts src/analog/weekly.test.ts src/lib/confluenceEngine.test.mjs"
   },
   "dependencies": {
     "lightweight-charts": "^5.4.0",

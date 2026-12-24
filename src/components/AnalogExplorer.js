@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import Link from 'next/link';
 import {
   DEFAULT_ANALOG_CONFIG,
   loadAnalogConfig,
@@ -24,14 +23,13 @@ import {
   utcHhmmToPkt,
 } from '@/analog/time';
 import { runAnalogAnalysis, runWalkForwardCalibration } from '@/analog/engine';
+import SiteHeader from '@/components/SiteHeader';
 import AnalogChart from '@/components/AnalogChart';
 import {
   IconBlackFlag,
   IconRefresh,
   IconAlertTriangle,
   IconShield,
-  IconClock,
-  IconLayers,
 } from '@/components/Icons';
 
 const PRESET_SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
@@ -470,26 +468,7 @@ export default function AnalogExplorer() {
   return (
     <div className="app-shell">
       {/* Header matching Wolf Terminal */}
-      <header className="header">
-        <div className="container">
-          <div className="header-inner">
-            <Link href="/" className="logo" style={{ textDecoration: 'none' }}>
-              <div className="logo-icon"><IconBlackFlag size={20} /></div>
-              <div className="logo-text"><h1>Wolf Terminal</h1></div>
-            </Link>
-
-            <nav className="header-nav">
-              <Link href="/" className="header-nav-link active" style={{ textDecoration: 'none' }}>
-                <IconClock size={13} color="var(--accent)" />
-                <span>Analog Day Explorer</span>
-              </Link>
-              <Link href="/ema-vwap" className="header-nav-link" style={{ textDecoration: 'none' }}>
-                <IconLayers size={13} color="var(--text-muted)" />
-                <span>EMA × VWAP Coin Finder</span>
-              </Link>
-            </nav>
-
-            <div className="header-right">
+      <SiteHeader active="/">
               {latestPrice !== null && (
                 <div className="btc-price-header">{formatPrice(latestPrice)}</div>
               )}
@@ -503,21 +482,7 @@ export default function AnalogExplorer() {
                 <span>{nextRefreshSec}s</span>
                 <IconRefresh size={12} className={refreshing ? 'spin-icon' : ''} />
               </button>
-            </div>
-          </div>
-
-          <nav className="mobile-tool-nav" aria-label="Tools">
-            <Link href="/" className="mobile-tool-link active">
-              <IconClock size={13} color="var(--accent)" />
-              <span>Analog Explorer</span>
-            </Link>
-            <Link href="/ema-vwap" className="mobile-tool-link">
-              <IconLayers size={13} color="var(--text-muted)" />
-              <span>EMA × VWAP</span>
-            </Link>
-          </nav>
-        </div>
-      </header>
+      </SiteHeader>
 
       <main className="main" style={{ flex: 1, padding: '20px 0 36px' }}>
         <div className="container">
