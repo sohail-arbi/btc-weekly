@@ -49,12 +49,14 @@ export async function fetchBybitOi(symbol, from, to, signal) {
   return parseBybitOi(rows);
 }
 
-/** Price only, used when Binance does not answer. Coinbase allows 300 candles per request. */
-export async function fetchSpotPrices(product, from, to, signal) {
-  const query = `granularity=300&start=${new Date(from).toISOString()}&end=${new Date(to).toISOString()}`;
-  const rows = await getJson(`https://api.exchange.coinbase.com/products/${product}/candles?${query}`, signal);
+/** Binance spot comes from its public data host, which answers in every country */
+export async function fetchBinanceSpotBars(symbol, from, to, signal) {
+  const rows = await getJson(
+    `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=5m&startTime=${from}&endTime=${to - 1}&limit=1000`,
+    signal
+  );
   if (!Array.isArray(rows) || !rows.length) throw new Error('No candles');
-  return rows.map((k) => ({ time: k[0] * 1000, close: Number(k[4]) }));
+  return parseBinanceKlines(rows);
 }
 
 const SPOT_PREFIX = 'wolf_spot_flow_v1:';

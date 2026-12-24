@@ -4,7 +4,7 @@ import './flow.css';
 
 export const metadata = {
   title: 'Order Flow — Wolf Terminal',
-  description: 'Price, perp and spot CVD, and open interest from Binance, Bybit and Coinbase.',
+  description: 'Price, perp CVD, separate Binance and Coinbase spot CVD, and open interest from Binance, Bybit and Coinbase.',
 };
 
 export default function FlowPage() {

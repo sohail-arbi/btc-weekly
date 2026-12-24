@@ -1753,29 +1753,8 @@ body::after {
   box-shadow: 0 0 12px rgba(56, 189, 248, 0.2);
 }
 
-.confluence-chip {
-  background: #0d0d0d;
-  border: 1px solid #1c1c1c;
-  color: #666666;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 500;
-  padding: 3px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
 
-.confluence-chip:hover {
-  border-color: #444444;
-  color: #aaaaaa;
-}
 
-.confluence-chip.active {
-  background: rgba(56, 189, 248, 0.08);
-  border-color: rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
-}
 
 /* ═══════════════════════════════════════════
    LIGHT MODE COMPREHENSIVE OVERRIDES
@@ -1801,11 +1780,6 @@ body::after {
   color: #0f172a;
 }
 
-[data-theme="light"] .confluence-chip {
-  background: #f1f5f9;
-  border-color: #e2e8f0;
-  color: #64748b;
-}
 
 [data-theme="light"] .tab-bar {
   background: #f1f5f9 !important;
@@ -2781,25 +2755,12 @@ html, body {
     letter-spacing: -0.02em;
     max-width: none;
   }
-  .confluence-wrap {
-    padding: 12px 10px !important;
-  }
   .confluence-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-  }
-  .confluence-controls-bar {
-    padding: 9px 10px !important;
     gap: 8px !important;
   }
   .confluence-cards-grid {
     grid-template-columns: 1fr !important;
     gap: 10px !important;
-  }
-}
-
-@media (max-width: 420px) {
-  .confluence-vwap-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }

@@ -3,7 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { HOUR_MS } from '@/flow/flow';
 
-const M = { left: 2, right: 72, top: 26, gap: 40, bottom: 26 };
+const M = { left: 2, right: 92, top: 26, gap: 40, bottom: 26 };
+const CVDS = [
+  { key: 'perpCvd', cls: 'main', label: 'Perps' },
+  { key: 'binanceSpotCvd', cls: 'spot', label: 'Binance spot' },
+  { key: 'coinbaseCvd', cls: 'coinbase', label: 'Coinbase spot' },
+];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 export const fmtAmount = (n) => {
@@ -45,20 +50,8 @@ export default function FlowChart({ points, selection, onSelect, split }) {
   const panels = [
     { id: 'price', title: 'Price', h: 210, lines: [{ key: 'price', cls: 'main' }], fmt: fmtFlowPrice },
     ...(split
-      ? [
-          { id: 'perp', title: 'Perps CVD', h: 120, lines: [{ key: 'perpCvd', cls: 'main' }], fmt: fmtSigned, zero: true },
-          { id: 'spot', title: 'Spot CVD', h: 120, lines: [{ key: 'spotCvd', cls: 'spot' }], fmt: fmtSigned, zero: true },
-        ]
-      : [
-          {
-            id: 'cvd',
-            title: 'CVD',
-            h: 170,
-            lines: [{ key: 'perpCvd', cls: 'main', label: 'Perps' }, { key: 'spotCvd', cls: 'spot', label: 'Spot' }],
-            fmt: fmtSigned,
-            zero: true,
-          },
-        ]),
+      ? CVDS.map((l) => ({ id: l.key, title: `${l.label} CVD`, h: 105, lines: [{ key: l.key, cls: l.cls }], fmt: fmtSigned, zero: true }))
+      : [{ id: 'cvd', title: 'CVD', h: 200, lines: CVDS, fmt: fmtSigned, zero: true }]),
     { id: 'oi', title: 'Open interest', h: 120, lines: [{ key: 'oi', cls: 'main' }], fmt: fmtAmount },
   ];
   let top = M.top;
@@ -150,7 +143,7 @@ export default function FlowChart({ points, selection, onSelect, split }) {
                   ))
                 )}
                 {(() => {
-                  // Latest value of each line, nudged apart when they would overlap
+                  // Latest value of each line, pushed apart where they would overlap
                   const labels = p.lines
                     .map((l) => {
                       let v = null;
@@ -159,11 +152,9 @@ export default function FlowChart({ points, selection, onSelect, split }) {
                     })
                     .filter(Boolean)
                     .sort((m, o) => m.y - o.y);
-                  if (labels.length === 2 && labels[1].y - labels[0].y < 27) {
-                    const mid = (labels[0].y + labels[1].y) / 2;
-                    labels[0].y = mid - 13.5;
-                    labels[1].y = mid + 13.5;
-                  }
+                  for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + 27);
+                  const over = labels.length ? labels[labels.length - 1].y - (p.top + p.h) : 0;
+                  if (over > 0 && labels.length > 1) for (const l of labels) l.y -= over;
                   return labels.map(({ l, v, y }) => (
                     <text key={l.key} x={M.left + plotW + 8} y={y + 4} className={`flow-end ${l.cls}`}>
                       {l.label && <tspan x={M.left + plotW + 8} dy={-6}>{l.label}</tspan>}
@@ -188,7 +179,8 @@ export default function FlowChart({ points, selection, onSelect, split }) {
           <strong>{fmtTime(hp.time)} UTC / {fmtPkt(hp.time)} PKT</strong>
           {hp.price !== null && <span>Price <b>{fmtFlowPrice(hp.price)}</b></span>}
           {hp.perpCvd !== null && <span>Perps CVD <b>{fmtSigned(hp.perpCvd)}</b></span>}
-          {hp.spotCvd !== null && <span>Spot CVD <b>{fmtSigned(hp.spotCvd)}</b></span>}
+          {hp.binanceSpotCvd !== null && <span>Binance spot CVD <b>{fmtSigned(hp.binanceSpotCvd)}</b></span>}
+          {hp.coinbaseCvd !== null && <span>Coinbase spot CVD <b>{fmtSigned(hp.coinbaseCvd)}</b></span>}
           {hp.oi !== null && <span>Open interest <b>{fmtAmount(hp.oi)}</b></span>}
         </div>
       )}

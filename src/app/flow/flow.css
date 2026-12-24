@@ -8,11 +8,14 @@
 .flow-line .dim { stroke-width: 1.4; opacity: 0.42; }
 .flow-line .lit { stroke-width: 2.4; }
 .flow-line.main polyline { stroke: var(--text-primary); }
-.flow-line.spot polyline { stroke: var(--gold); stroke-dasharray: 6 4; }
+.flow-line.spot polyline { stroke: var(--gold); }
+.flow-line.coinbase polyline { stroke: var(--accent); }
 .flow-dot { stroke: var(--bg-secondary); stroke-width: 1.5; fill: var(--text-primary); }
 .flow-dot.spot { fill: var(--gold); }
+.flow-dot.coinbase { fill: var(--accent); }
 .flow-end { font-size: 11px; fill: var(--text-primary); }
 .flow-end.spot { fill: var(--gold); }
+.flow-end.coinbase { fill: var(--accent); }
 .flow-tip { position: absolute; top: 30px; pointer-events: none; display: grid; gap: 3px; padding: 9px 11px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--border-bright); font-size: 0.75rem; color: var(--text-secondary); z-index: 2; }
 .flow-tip span { display: flex; justify-content: space-between; gap: 16px; }
 .flow-tip strong, .flow-tip b { color: var(--text-primary); }

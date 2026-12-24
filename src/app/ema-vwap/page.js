@@ -1,10 +1,12 @@
+import '../predictor.css';
+import './scanner.css';
 import SiteHeader from '@/components/SiteHeader';
 import EmaVwapConfluence from '@/components/EmaVwapConfluence';
 import { IconBlackFlag, IconShield } from '@/components/Icons';
 
 export const metadata = {
   title: 'EMA × VWAP Coin Finder — Wolf Terminal',
-  description: '4H & 1D Crypto + Forex EMA 200 × anchored VWAP confluence scanner.',
+  description: 'Coins and forex pairs trading close to a band of EMA 200 and anchored VWAP.',
 };
 
 export default function EmaVwapPage() {

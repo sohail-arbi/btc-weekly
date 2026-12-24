@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { buildSeries, hoursIn, rangeFor, readWindow, windowStats } from '@/flow/flow';
-import { fetchBinanceOi, fetchBybitOi, fetchPerpBars, fetchSpotHour, fetchSpotPrices, readSpotCache } from '@/flow/sources';
+import { fetchBinanceOi, fetchBybitOi, fetchBinanceSpotBars, fetchPerpBars, fetchSpotHour, readSpotCache } from '@/flow/sources';
 import FlowChart, { fmtFlowPrice, fmtPkt, fmtSigned, fmtTime } from '@/components/FlowChart';
 import SiteHeader from '@/components/SiteHeader';
 
@@ -14,7 +14,7 @@ const COINS = [
 const RANGES = [['last24', 'Last 24h'], ['today', 'Today'], ['yesterday', 'Yesterday']];
 const DEFAULT_WINDOW_STEPS = 72; // 6 hours
 const REFRESH_MS = 60000;
-const EMPTY = { perp: null, spotPrice: null, binanceOi: null, bybitOi: null, spot: {}, errors: {}, settled: {} };
+const EMPTY = { perp: null, binanceSpot: null, binanceOi: null, bybitOi: null, spot: {}, errors: {}, settled: {} };
 
 function Toggle({ label, options, value, onChange }) {
   return (
@@ -81,7 +81,7 @@ function useFlowData(coin, rangeId) {
       };
       await Promise.all([
         load('perp', fetchPerpBars(coin.symbol, range.from, range.to, signal)),
-        load('spotPrice', fetchSpotPrices(coin.product, range.from, range.to, signal)),
+        load('binanceSpot', fetchBinanceSpotBars(coin.symbol, range.from, range.to, signal)),
         load('binanceOi', fetchBinanceOi(coin.symbol, range.from, range.to, signal)),
         load('bybitOi', fetchBybitOi(coin.symbol, range.from, range.to, signal)),
         Promise.all([worker(), worker(), worker()]).then(() =>
@@ -107,7 +107,7 @@ function useFlowData(coin, rangeId) {
 export default function OrderFlow() {
   const [symbol, setSymbol] = useState('BTCUSDT');
   const [rangeId, setRangeId] = useState('last24');
-  const [split, setSplit] = useState(false);
+  const [split, setSplit] = useState(true);
   const [picked, setPicked] = useState(null); // [fromMs, toMs]
   const coin = COINS.find((c) => c.symbol === symbol);
   const { data, retry } = useFlowData(coin, rangeId);
@@ -115,7 +115,7 @@ export default function OrderFlow() {
   const series = useMemo(
     () =>
       data?.range
-        ? buildSeries(data.range.from, data.range.to, data.perp, { Binance: data.binanceOi, Bybit: data.bybitOi }, Object.values(data.spot), data.spotPrice)
+        ? buildSeries(data.range.from, data.range.to, data.perp, { Binance: data.binanceOi, Bybit: data.bybitOi }, data.binanceSpot, Object.values(data.spot))
         : null,
     [data]
   );
@@ -147,6 +147,7 @@ export default function OrderFlow() {
     ['Binance perps, price and CVD', status('perp')],
     ['Binance open interest', status('binanceOi')],
     ['Bybit open interest', status('bybitOi')],
+    ['Binance spot CVD', status('binanceSpot')],
     ['Coinbase spot CVD', spotStatus, `${spotHours} of ${totalHours} hours`],
   ];
   const anyError = sources.some((s) => s[1] === 'error');
@@ -165,7 +166,7 @@ export default function OrderFlow() {
             <div className="wk-bar">
               <Toggle label="Coin" options={COINS.map((c) => [c.symbol, c.name])} value={symbol} onChange={change(setSymbol)} />
               <Toggle label="Period" options={RANGES} value={rangeId} onChange={change(setRangeId)} />
-              <Toggle label="CVD layout" options={[[false, 'CVD together'], [true, 'CVD split']]} value={split} onChange={setSplit} />
+              <Toggle label="CVD layout" options={[[true, 'CVD separate'], [false, 'CVD together']]} value={split} onChange={setSplit} />
             </div>
             {hasPrice ? (
               <FlowChart
@@ -176,7 +177,7 @@ export default function OrderFlow() {
               />
             ) : (
               <div className="wk-state">
-                {data && ['perp', 'spot', 'spotPrice'].every((k) => status(k) === 'error') ? (
+                {data && ['perp', 'spot', 'binanceSpot'].every((k) => status(k) === 'error') ? (
                   <p>No exchange answered. Check your connection and try again.</p>
                 ) : (
                   <>
@@ -188,7 +189,7 @@ export default function OrderFlow() {
             )}
             <p className="wk-note">
               Drag across the chart to study a different window. Times are UTC. CVD and open interest are in {coin.unit}, in 5-minute steps.
-              {split ? '' : ' Perps trade far more than Coinbase, so use CVD split to see the shape of spot.'}
+              {split ? ' Each CVD has its own scale, so compare direction, not height.' : ' Perps trade far more than spot, so use CVD separate to see the shape of spot.'}
             </p>
           </section>
 
@@ -207,7 +208,8 @@ export default function OrderFlow() {
                 <dl className="wk-record">
                   <div><dt>Price</dt><dd>{stats.pricePct >= 0 ? '+' : ''}{stats.pricePct.toFixed(2)}%</dd></div>
                   <div><dt>Perps CVD</dt><dd>{amount(stats.perpDelta, stats.perpShare)}</dd></div>
-                  <div><dt>Spot CVD</dt><dd>{amount(stats.spotDelta, stats.spotShare)}</dd></div>
+                  <div><dt>Binance spot CVD</dt><dd>{amount(stats.binanceSpotDelta, stats.binanceSpotShare)}</dd></div>
+                  <div><dt>Coinbase spot CVD</dt><dd>{amount(stats.coinbaseDelta, stats.coinbaseShare)}</dd></div>
                   <div>
                     <dt>Open interest</dt>
                     <dd>{stats.oiChange === null ? 'No data' : `${fmtSigned(stats.oiChange)} ${coin.unit} (${stats.oiPct >= 0 ? '+' : ''}${stats.oiPct.toFixed(1)}%)`}</dd>
@@ -239,7 +241,7 @@ export default function OrderFlow() {
                 </>
               )}
               {series?.oiSources.length === 1 && <p className="wk-sub">Open interest shows {series.oiSources[0]} only.</p>}
-              {series?.priceSource === 'Coinbase spot' && <p className="wk-sub">Price is from Coinbase until Binance answers.</p>}
+              {series?.priceSource && series.priceSource !== 'Binance perp' && <p className="wk-sub">Price is from {series.priceSource}, because Binance perps have not answered.</p>}
             </div>
           </aside>
         </div>

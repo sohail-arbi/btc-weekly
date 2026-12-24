@@ -1,4 +1,6 @@
-import { ALTS_WHITELIST, MAJOR_SYMBOLS, WHITELIST_MAP } from './altsData.js';
+import { ALTS_WHITELIST, MAJOR_SYMBOLS } from './altsData.js';
+import { MAX_BAND_LIMIT, MAX_PRICE_LIMIT, findBands } from './closeness.js';
+import { fetchTopCoins } from './coinUniverse.js';
 
 function aggregateCandlesByMinutes(candles, targetMinutes = 45, minLeadingBars = 3) {
   if (!candles || candles.length < minLeadingBars) return [];
@@ -43,25 +45,16 @@ function aggregateCandlesByMinutes(candles, targetMinutes = 45, minLeadingBars =
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-export const CONFLUENCE_ENGINE_VERSION = 6;
+export const CONFLUENCE_ENGINE_VERSION = 7;
 export const CONFLUENCE_TIMEFRAMES = ['4h', '1d'];
 export const MAX_FOREX_DISTANCE_PIPS = 300; // User cutoff: Forex setups > 300 pips from EMA200 / VWAP are disqualified
 export const VWAP_ANCHORS = ['week', 'month', 'quarter', 'year'];
-export const VWAP_LABELS = {
-  week: 'Weekly VWAP',
-  month: 'Monthly VWAP',
-  quarter: 'Quarterly VWAP',
-  year: 'Yearly VWAP',
-};
-export const VWAP_SHORT_LABELS = {
-  week: 'W-VWAP',
-  month: 'M-VWAP',
-  quarter: 'Q-VWAP',
-  year: 'Y-VWAP',
-};
-
-export const TARGET_SCAN_COINS = 75; // Top actively traded Binance perpetuals + curated whitelist
-export const MAX_STORED_SPREAD_PCT = 3.5; // Store alignments up to 3.5% so UI filters cleanly down to 0.2%
+/** Coins by 24h volume, before watchlist extras */
+export const TARGET_SCAN_COINS = 320;
+/** A coin that moves less than this on a normal day is pegged to something */
+const PEGGED_DAY_PCT = 0.4;
+const CRYPTO_BARS = 700;
+const CRYPTO_WORKERS = 20;
 
 // 29 global FX currencies + metals backed by 28 verified Yahoo USD legs
 const FX_CURRENCIES = {
@@ -200,26 +193,6 @@ function buildForexUniverse(targetCount = 200) {
 // 200 liquid Forex & Precious Metals pairs (Majors, G10 Crosses, Nordics, Europe, APAC, LatAm, EMEA)
 export const FOREX_PAIRS = buildForexUniverse(200);
 
-const EXCLUDED_STABLE_SYMBOLS = new Set([
-  'USDCUSDT',
-  'FDUSDUSDT',
-  'BFUSDUSDT',
-  'TUSDUSDT',
-  'USDEUSDT',
-  'USD1USDT',
-  'BUSDUSDT',
-  'DAIUSDT',
-  'EURCUSDT',
-  'PYUSDUSDT',
-  'USDDUSDT',
-  'RLUSDUSDT',
-  'RWUSDUSDT',
-  'UUSDT',
-  'EURUSDT',
-  'WBTCUSDT',
-  'WBETHUSDT',
-]);
-
 function inferDecimals(price, fallback = 4) {
   const n = Number(price);
   if (!Number.isFinite(n) || n <= 0) return fallback;
@@ -231,167 +204,74 @@ function inferDecimals(price, fallback = 4) {
   return 6;
 }
 
-function formatDisplaySymbol(symbol) {
-  if (symbol.startsWith('1000') && symbol.endsWith('USDT')) {
-    return `${symbol.slice(4)}.P`;
+/**
+ * What an asset moves on a typical day: the median daily range of its last 20 finished days.
+ * The median is used because one pump would stretch an average for weeks.
+ */
+export function typicalRange(candles, days = 20) {
+  if (!candles || candles.length < days + 1) return null;
+  const ranges = [];
+  for (let i = candles.length - days; i < candles.length; i++) {
+    const { high, low } = candles[i];
+    const prev = candles[i - 1].close;
+    ranges.push(Math.max(high - low, Math.abs(high - prev), Math.abs(low - prev)));
   }
-  return `${symbol}.P`;
+  ranges.sort((a, b) => a - b);
+  const mid = ranges.length / 2;
+  const value = (ranges[Math.ceil(mid) - 1] + ranges[Math.floor(mid)]) / 2;
+  return value > 0 ? value : null;
 }
 
-/**
- * Calculate Wilder's 14-period Average True Range (ATR)
- */
-export function calculateATR(candles, period = 14) {
-  if (!candles || candles.length < period + 1) return null;
-  const trs = [];
-  for (let i = 1; i < candles.length; i++) {
-    const high = candles[i].high;
-    const low = candles[i].low;
-    const prevClose = candles[i - 1].close;
-    const tr = Math.max(
-      high - low,
-      Math.abs(high - prevClose),
-      Math.abs(low - prevClose)
-    );
-    trs.push(tr);
-  }
-  if (trs.length < period) return null;
-
-  let atr = 0;
-  for (let i = 0; i < period; i++) {
-    atr += trs[i];
-  }
-  atr = atr / period;
-
-  for (let i = period; i < trs.length; i++) {
-    atr = (atr * (period - 1) + trs[i]) / period;
-  }
-  return Number.isFinite(atr) && atr > 0 ? atr : null;
-}
-
-/**
- * Fetch top actively traded Binance-listed USDT perpetuals (impressive volume only, no shitcoins),
- * merged with curated whitelist (BTC, ETH, SOL, INJ, SUI, NEAR, TIA, AVAX, LINK, etc.).
- */
-export async function fetchTopBinanceCoins(targetCount = TARGET_SCAN_COINS) {
-  const binanceTickers = [];
-
-  // 1. Fetch Binance 24hr Tickers (Source of Truth for Binance listing & impressive volume)
-  const binanceEndpoints = [
-    'https://api.binance.com/api/v3/ticker/24hr',
-    'https://data-api.binance.vision/api/v3/ticker/24hr',
-    'https://fapi.binance.com/fapi/v1/ticker/24hr',
-  ];
-
-  for (const endpoint of binanceEndpoints) {
-    try {
-      const bRes = await fetch(endpoint, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (bRes.ok) {
-        const bList = await bRes.json();
-        if (Array.isArray(bList) && bList.length > 0) {
-          for (const t of bList) {
-            const sym = (t.symbol || '').toUpperCase();
-            if (!sym.endsWith('USDT')) continue;
-            if (EXCLUDED_STABLE_SYMBOLS.has(sym)) continue;
-            if (/(UP|DOWN|BEAR|BULL)USDT$/.test(sym)) continue;
-
-            const lastPrice = parseFloat(t.lastPrice);
-            const turnover24h = parseFloat(t.quoteVolume || 0);
-
-            // Strictly filter for impressive active volume (>= $5M USD 24h turnover)
-            if (!Number.isFinite(lastPrice) || lastPrice <= 0 || turnover24h < 5_000_000) continue;
-
-            binanceTickers.push({
-              symbol: sym,
-              lastPrice,
-              turnover24h,
-            });
-          }
-          if (binanceTickers.length > 0) {
-            break; // Successfully loaded from this endpoint
-          }
-        }
-      }
-    } catch (e) {
-      // Try next endpoint
-    }
-  }
-
-  binanceTickers.sort((a, b) => b.turnover24h - a.turnover24h);
-  const tickerInfoMap = new Map();
-  binanceTickers.forEach((t, idx) => {
-    if (!tickerInfoMap.has(t.symbol)) {
-      tickerInfoMap.set(t.symbol, { ...t, volumeRank: idx + 1 });
-    }
+/** Most traded coins, plus watchlist coins that Binance only lists as perps */
+export async function buildCryptoUniverse(targetCount = TARGET_SCAN_COINS) {
+  const top = await fetchTopCoins(targetCount);
+  const watch = new Map(ALTS_WHITELIST.map((c) => [spotSymbol(c.symbol), c]));
+  const seen = new Set(top.map((c) => c.symbol));
+  const toAsset = (symbol, coin, info) => ({
+    assetType: 'crypto',
+    symbol,
+    displaySymbol: symbol.replace(/USDT$/, '/USDT'),
+    name: info?.name || symbol.replace(/USDT$/, ''),
+    decimals: inferDecimals(coin?.lastPrice || info?.yo, 4),
+    lastPrice: coin?.lastPrice || null,
+    turnover24h: coin?.turnover24h || 0,
+    volumeRank: coin?.volumeRank || null,
+    isMajor: MAJOR_SYMBOLS.includes(symbol),
+    isWatchlist: Boolean(info),
+    onSpot: Boolean(coin),
+    tvSymbol: `BINANCE:${symbol}${coin ? '' : '.P'}`,
   });
+  return [
+    ...top.map((c) => toAsset(c.symbol, c, watch.get(c.symbol))),
+    ...[...watch].filter(([symbol]) => !seen.has(symbol)).map(([symbol, info]) => toAsset(symbol, null, info)),
+  ];
+}
 
-  const merged = new Map();
-
-  // Guarantee Majors + full curated ALTS_WHITELIST first
-  for (const coin of ALTS_WHITELIST) {
-    const tk = tickerInfoMap.get(coin.symbol);
-    merged.set(coin.symbol, {
-      assetType: 'crypto',
-      symbol: coin.symbol,
-      displaySymbol: coin.displaySymbol,
-      name: coin.name,
-      decimals: coin.decimals ?? inferDecimals(tk?.lastPrice || coin.yo, 4),
-      lastPrice: tk?.lastPrice || null,
-      turnover24h: tk?.turnover24h || 0,
-      volumeRank: tk?.volumeRank || null,
-      isMajor: MAJOR_SYMBOLS.includes(coin.symbol),
-      isWatchlist: true,
-      tvSymbol: `BINANCE:${coin.symbol}`,
-    });
-  }
-
-  // Expand cleanly up to targetCount with top actively traded Binance coins
-  for (const t of binanceTickers) {
-    if (merged.size >= targetCount) break;
-    if (merged.has(t.symbol)) continue;
-    const wl = WHITELIST_MAP.get(t.symbol);
-    merged.set(t.symbol, {
-      assetType: 'crypto',
-      symbol: t.symbol,
-      displaySymbol: wl?.displaySymbol || formatDisplaySymbol(t.symbol),
-      name: wl?.name || t.symbol.replace(/^1000/, '').replace(/USDT$/, ''),
-      decimals: wl?.decimals ?? inferDecimals(t.lastPrice, 4),
-      lastPrice: t.lastPrice,
-      turnover24h: t.turnover24h,
-      volumeRank: tickerInfoMap.get(t.symbol)?.volumeRank || null,
-      isMajor: MAJOR_SYMBOLS.includes(t.symbol),
-      isWatchlist: Boolean(wl),
-      tvSymbol: `BINANCE:${t.symbol}`,
-    });
-  }
-
-  return Array.from(merged.values());
+/** The watchlist uses Bybit names for two coins */
+function spotSymbol(symbol) {
+  if (symbol === '1000BONKUSDT') return 'BONKUSDT';
+  if (symbol === 'PUMPFUNUSDT') return 'PUMPUSDT';
+  return symbol;
 }
 
 /**
  * Fetch crypto klines from Binance API with Bybit Linear fallback
  */
-async function fetchCryptoKlineSeries(symbol, interval, limit) {
+async function fetchCryptoKlineSeries(symbol, interval, limit, onSpot) {
   const bIntervalMap = { '60': '1h', '240': '4h', '720': '12h', D: '1d' };
   const bInterval = bIntervalMap[interval] || '1h';
 
-  // 1. Primary: Binance Official Spot API (fastest ~200-700ms)
-  // 2. Secondary: Binance Futures API
-  // 3. Fallback: Binance Vision
-  const binanceHosts = [
-    `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${bInterval}&limit=${limit}`,
-    `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${bInterval}&limit=${limit}`,
-    `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=${bInterval}&limit=${limit}`,
-  ];
+  // The public data host answers everywhere, so it goes first for coins listed on spot
+  const query = `symbol=${symbol}&interval=${bInterval}&limit=${limit}`;
+  const binanceHosts = onSpot
+    ? [`https://data-api.binance.vision/api/v3/klines?${query}`, `https://api.binance.com/api/v3/klines?${query}`]
+    : [`https://fapi.binance.com/fapi/v1/klines?${query}`];
 
   for (const ep of binanceHosts) {
     try {
       const bRes = await fetch(ep, {
         headers: { 'User-Agent': 'WolfConfluenceScanner/3.0' },
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(6000),
       });
       if (bRes.ok) {
         const bList = await bRes.json();
@@ -409,7 +289,9 @@ async function fetchCryptoKlineSeries(symbol, interval, limit) {
     } catch (e) {}
   }
 
-  // 4. Bybit Linear Fallback
+  if (onSpot) return null;
+
+  // Perp-only coins: Bybit as fallback
   try {
     const bybitIntervalMap = { '60': '60', '240': '240', '720': '720', D: 'D' };
     const byInterval = bybitIntervalMap[interval] || '60';
@@ -735,221 +617,57 @@ export function computeAnchoredVwap(anchorStart, candlesTf, candles1d) {
 }
 
 /**
- * Analyze an asset (Crypto or Forex) across 4H & 1D (Daily) for EMA 200 x Anchored VWAP confluence
- * Computes exact ATR14, ATR%, price difference, and pip difference in accordance with its price.
- * USER REQUIREMENT: Disqualifies any Forex pair where distance from CMP to confluence is > 300 pips.
+ * EMA 200 and anchored VWAPs on 4H and 1D for one asset, with its normal daily move.
+ * Which levels count as close is decided in closeness.js, in the same way for every asset.
  */
-export function analyzeAssetConfluence(
-  asset,
-  candles4h,
-  candles1d,
-  nowMs = Date.now()
-) {
-  if (!candles4h || candles4h.length < 200) {
-    return null;
-  }
-
-  const tfSeriesMap = {
-    '4h': candles4h,
-  };
-  if (candles1d && candles1d.length >= 200) {
-    tfSeriesMap['1d'] = candles1d;
-  }
-
-  const spot =
-    candles4h[candles4h.length - 1]?.close ||
-    candles1d?.[candles1d.length - 1]?.close ||
-    asset.lastPrice;
+export function analyzeAssetConfluence(asset, candles4h, candles1d, nowMs = Date.now()) {
+  if (!candles4h || candles4h.length < 200) return null;
+  const spot = candles4h[candles4h.length - 1]?.close;
   if (!Number.isFinite(spot) || spot <= 0) return null;
 
-  const decimals = asset.decimals ?? inferDecimals(spot, asset.assetType === 'forex' ? 4 : 4);
+  // Finished days only: today's half-built candle would make the coin look calmer than it is
+  const normalDay = typicalRange(candles1d?.slice(0, -1));
+  if (!(normalDay > 0)) return null;
+  const normalDayPct = (normalDay / spot) * 100;
+  if (asset.assetType === 'crypto' && normalDayPct < PEGGED_DAY_PCT) return null;
+
   const anchors = getVwapAnchorTimestamps(nowMs);
-  const pipMultiplier = asset.pipMultiplier || (decimals >= 4 ? 10000 : 100);
-
   const timeframes = {};
-  const alignedTimeframes = [];
-
-  for (const tfId of CONFLUENCE_TIMEFRAMES) {
-    const tfCandles = tfSeriesMap[tfId];
-    if (!tfCandles || tfCandles.length < 200) continue;
-
-    const emaInfo = calculateEMA200AndRibbon(tfCandles);
-    if (!emaInfo) continue;
-
-    // Calculate Wilder's 14-period ATR on this timeframe
-    const atrVal = calculateATR(tfCandles, 14);
-    const atrPct =
-      atrVal !== null && spot > 0 ? Number(((atrVal / spot) * 100).toFixed(2)) : null;
-
+  for (const [tf, candles] of [['4h', candles4h], ['1d', candles1d]]) {
+    if (!candles || candles.length < 200) continue;
+    const ema = calculateEMA200AndRibbon(candles);
+    if (!ema) continue;
     const vwaps = {};
-    const alignedVwaps = [];
-
-    for (const anchorKey of VWAP_ANCHORS) {
-      const vwapVal = computeAnchoredVwap(
-        anchors[anchorKey],
-        tfCandles,
-        candles1d
-      );
-      vwaps[anchorKey] = vwapVal;
-
-      if (Number.isFinite(vwapVal) && vwapVal > 0) {
-        const spreadPct = Number(
-          ((Math.abs(emaInfo.ema200 - vwapVal) / emaInfo.ema200) * 100).toFixed(2)
-        );
-        if (spreadPct <= MAX_STORED_SPREAD_PCT) {
-          alignedVwaps.push({
-            anchor: anchorKey,
-            label: VWAP_LABELS[anchorKey],
-            shortLabel: VWAP_SHORT_LABELS[anchorKey],
-            price: vwapVal,
-            spreadPct,
-          });
-        }
-      }
-    }
-
-    alignedVwaps.sort((a, b) => a.spreadPct - b.spreadPct);
-
-    const tightestSpreadPct = alignedVwaps.length > 0 ? alignedVwaps[0].spreadPct : null;
-    const clusterPrices = [emaInfo.ema200, ...alignedVwaps.map((v) => v.price)];
-    const clusterLow = Math.min(...clusterPrices);
-    const clusterHigh = Math.max(...clusterPrices);
-    const clusterMid = (clusterLow + clusterHigh) / 2;
-
-    // Distance metrics in accordance with its price
-    const absDiffPrice = Number(Math.abs(spot - clusterMid).toFixed(decimals));
-    const distFromSpotPct = Number((((clusterMid - spot) / spot) * 100).toFixed(2));
-    const absSpotDistPct = Number(Math.abs(distFromSpotPct).toFixed(2));
-    const cmpDistAtr =
-      atrVal && atrVal > 0 ? Number((absDiffPrice / atrVal).toFixed(2)) : null;
-    const cmpDistPips =
-      asset.assetType === 'forex' ? Number((absDiffPrice * pipMultiplier).toFixed(1)) : null;
-
-    // HARD CUTOFF: Disqualify any Forex setup > 300 pips from confluence zone!
-    if (asset.assetType === 'forex' && (cmpDistPips === null || cmpDistPips > MAX_FOREX_DISTANCE_PIPS)) {
-      continue;
-    }
-
-    // Volatility-aware testing zone (within 1.2% or within 0.5x ATR)
-    const isTesting =
-      cmpDistAtr !== null ? cmpDistAtr <= 0.6 : absSpotDistPct <= (asset.assetType === 'forex' ? 0.35 : 1.5);
-
-    const zoneRole = isTesting
-      ? 'TESTING'
-      : distFromSpotPct > 0
-      ? 'RESISTANCE'
-      : 'SUPPORT';
-
-    const tfEntry = {
-      timeframe: tfId,
-      ema200: emaInfo.ema200,
-      ema05: emaInfo.ema05,
-      ribbonColor: emaInfo.ribbonColor,
-      ribbonLabel: emaInfo.ribbonLabel,
-      emaSlopePct: emaInfo.emaSlopePct,
-      atr: atrVal,
-      atrPct,
-      vwaps,
-      alignedVwaps,
-      alignedCount: alignedVwaps.length,
-      alignedIndicatorCount: alignedVwaps.length > 0 ? 1 + alignedVwaps.length : 0,
-      tightestSpreadPct,
-      clusterLow,
-      clusterHigh,
-      clusterMid,
-      absDiffPrice,
-      distFromSpotPct,
-      absSpotDistPct,
-      cmpDistAtr,
-      cmpDistPips,
-      zoneRole,
-    };
-
-    timeframes[tfId] = tfEntry;
-
-    if (alignedVwaps.length > 0) {
-      alignedTimeframes.push(tfEntry);
-    }
+    for (const anchor of VWAP_ANCHORS) vwaps[anchor] = computeAnchoredVwap(anchors[anchor], candles, candles1d);
+    timeframes[tf] = { ema200: ema.ema200, ribbonColor: ema.ribbonColor, vwaps };
   }
 
-  alignedTimeframes.sort((a, b) => {
-    if (b.alignedIndicatorCount !== a.alignedIndicatorCount) {
-      return b.alignedIndicatorCount - a.alignedIndicatorCount;
-    }
-    return (a.tightestSpreadPct ?? 99) - (b.tightestSpreadPct ?? 99);
-  });
-
-  const bestMatch = alignedTimeframes[0] || null;
-  const maxIndicatorStack = bestMatch ? bestMatch.alignedIndicatorCount : 0;
-  const minSpreadPct =
-    alignedTimeframes.length > 0
-      ? Math.min(...alignedTimeframes.map((m) => m.tightestSpreadPct ?? 99))
-      : null;
-
-  // Nearest context for majors
-  let nearestContext = null;
-  if (!bestMatch) {
-    const prefOrder = ['4h', '1d'];
-    for (const tfId of prefOrder) {
-      const tf = timeframes[tfId];
-      if (!tf) continue;
-      let bestAnchor = null;
-      let bestPct = Infinity;
-      for (const anchorKey of VWAP_ANCHORS) {
-        const vv = tf.vwaps?.[anchorKey];
-        if (!Number.isFinite(vv) || vv <= 0) continue;
-        const pct = Math.abs((tf.ema200 - vv) / tf.ema200) * 100;
-        if (pct < bestPct) {
-          bestPct = pct;
-          bestAnchor = { anchor: anchorKey, shortLabel: VWAP_SHORT_LABELS[anchorKey], price: vv };
-        }
-      }
-      if (bestAnchor) {
-        nearestContext = {
-          timeframe: tfId,
-          ema200: tf.ema200,
-          vwapLabel: bestAnchor.shortLabel,
-          vwapPrice: bestAnchor.price,
-          spreadPct: Number(bestPct.toFixed(2)),
-        };
-        break;
-      }
-    }
-  }
-
-  // Ranking score
-  let score = 0;
-  if (bestMatch) {
-    score += maxIndicatorStack * 100;
-    score += Math.max(0, 40 - (minSpreadPct || 0) * 12);
-    if (bestMatch.cmpDistAtr !== null && bestMatch.cmpDistAtr <= 0.5) score += 30;
-    else if (bestMatch.absSpotDistPct <= 1.5) score += 20;
-    if (asset.isMajor) score += 10;
-  }
-
-  return {
+  const result = {
     assetType: asset.assetType || 'crypto',
     symbol: asset.symbol,
     displaySymbol: asset.displaySymbol || asset.symbol,
     name: asset.name,
-    decimals,
-    pipMultiplier,
+    decimals: asset.decimals ?? inferDecimals(spot, 4),
+    pipMultiplier: asset.pipMultiplier || null,
     isMajor: Boolean(asset.isMajor),
     isWatchlist: Boolean(asset.isWatchlist),
     volumeRank: asset.volumeRank || null,
-    turnover24h: asset.turnover24h || 0,
     price: spot,
+    normalDay,
+    normalDayPct,
     tvSymbol: asset.tvSymbol || `BINANCE:${asset.symbol}`,
-    hasConfluence: alignedTimeframes.length > 0,
-    matchingTimeframes: alignedTimeframes.map((m) => m.timeframe),
-    bestMatch,
-    alignedMatches: alignedTimeframes,
-    maxIndicatorStack,
-    minSpreadPct,
-    nearestContext,
     timeframes,
-    score: Number(score.toFixed(1)),
   };
+
+  let bands = findBands(result, { maxPrice: MAX_PRICE_LIMIT, maxGap: MAX_BAND_LIMIT });
+  if (asset.assetType === 'forex') {
+    // Forex setups more than 300 pips away are never shown
+    bands = bands.filter((b) => b.away * (asset.pipMultiplier || 0) <= MAX_FOREX_DISTANCE_PIPS);
+    for (const tf of Object.keys(timeframes)) {
+      if (!bands.some((b) => b.timeframe === tf)) delete timeframes[tf];
+    }
+  }
+  return { ...result, hasConfluence: bands.length > 0 };
 }
 
 /**
@@ -1018,23 +736,21 @@ export async function scanAllEmaVwapConfluence() {
   const allAssets = [];
 
   const scanCrypto = async () => {
-    const cryptoUniverse = await fetchTopBinanceCoins(TARGET_SCAN_COINS);
+    const cryptoUniverse = await buildCryptoUniverse(TARGET_SCAN_COINS);
     const out = [];
-    const BATCH_SIZE = 15;
-    for (let i = 0; i < cryptoUniverse.length; i += BATCH_SIZE) {
-      const batch = cryptoUniverse.slice(i, i + BATCH_SIZE);
-      const promises = batch.map(async (coin) => {
+    const queue = [...cryptoUniverse];
+    const worker = async () => {
+      while (queue.length) {
+        const coin = queue.shift();
         const [candles4h, candles1d] = await Promise.all([
-          fetchCryptoKlineSeries(coin.symbol, '240', 1000),
-          fetchCryptoKlineSeries(coin.symbol, 'D', 1000),
+          fetchCryptoKlineSeries(coin.symbol, '240', CRYPTO_BARS, coin.onSpot),
+          fetchCryptoKlineSeries(coin.symbol, 'D', CRYPTO_BARS, coin.onSpot),
         ]);
-        return analyzeAssetConfluence(coin, candles4h, candles1d, scanTime);
-      });
-      const settled = await Promise.allSettled(promises);
-      for (const r of settled) {
-        if (r.status === 'fulfilled' && r.value) out.push(r.value);
+        const analyzed = analyzeAssetConfluence(coin, candles4h, candles1d, scanTime);
+        if (analyzed) out.push(analyzed);
       }
-    }
+    };
+    await Promise.all(Array.from({ length: CRYPTO_WORKERS }, worker));
     return { cryptoUniverse, out };
   };
 
@@ -1188,11 +904,6 @@ export async function scanAllEmaVwapConfluence() {
 
   allAssets.push(...cryptoResults, ...forexResults);
 
-  allAssets.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    return (a.volumeRank || 999) - (b.volumeRank || 999);
-  });
-
   const alignedCoins = allAssets.filter((c) => c.hasConfluence);
   const cryptoAligned = alignedCoins.filter((c) => c.assetType === 'crypto');
   const forexAligned = alignedCoins.filter((c) => c.assetType === 'forex');
@@ -1206,14 +917,11 @@ export async function scanAllEmaVwapConfluence() {
     scanTime,
     totalUniverse: cryptoUniverse.length + FOREX_PAIRS.length,
     totalScanned: allAssets.length,
-    cryptoCount: cryptoUniverse.length,
-    forexCount: FOREX_PAIRS.length,
+    cryptoCount: cryptoResults.length,
+    forexCount: forexResults.length,
     alignedCount: alignedCoins.length,
     alignedCryptoCount: cryptoAligned.length,
     alignedForexCount: forexAligned.length,
-    tightCount: alignedCoins.filter((c) => (c.minSpreadPct ?? 99) <= 1.0).length,
-    stackedCount: alignedCoins.filter((c) => c.maxIndicatorStack >= 3).length,
-    maxStoredSpreadPct: MAX_STORED_SPREAD_PCT,
     monitoredTimeframes: CONFLUENCE_TIMEFRAMES,
     vwapAnchors: VWAP_ANCHORS,
     majorsContext,

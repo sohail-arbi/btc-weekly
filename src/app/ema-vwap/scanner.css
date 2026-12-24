@@ -1,0 +1,32 @@
+.scan { display: grid; gap: 14px; }
+.scan-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.scan-top .wk-sub { max-width: 70ch; }
+.scan-top .wk-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.scan-filters { display: flex; flex-wrap: wrap; gap: 14px 28px; margin-top: 16px; }
+.scan-choice { display: grid; gap: 6px; font-size: 0.82rem; font-weight: 600; color: var(--text-primary); align-content: start; }
+.scan-choice small { font-weight: 400; color: var(--text-secondary); }
+.scan-choice input { padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border-bright); background: var(--bg-card); color: var(--text-primary); font: inherit; font-weight: 400; width: 170px; }
+.scan-majors { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.scan-major { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 14px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--border); color: var(--text-primary); text-decoration: none; font-size: 0.86rem; }
+.scan-major:hover { border-color: var(--border-bright); }
+.scan-major span { font-family: var(--font-mono); font-weight: 700; }
+.scan-major small { grid-column: 1 / -1; color: var(--text-secondary); }
+.scan-count { margin: 0; }
+.scan-count strong { color: var(--text-primary); }
+.scan-error { margin: 0; color: var(--bearish); font-size: 0.86rem; }
+.scan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; }
+.scan-card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 14px; min-width: 0; }
+.scan-card header { display: flex; justify-content: space-between; gap: 10px; }
+.scan-card header strong { font-size: 0.98rem; }
+.scan-card header small, .scan-foot { color: var(--text-secondary); font-size: 0.75rem; }
+.scan-card header a { color: var(--accent); font-size: 0.82rem; }
+.scan-card p { margin: 8px 0; font-size: 0.84rem; font-weight: 600; }
+.scan-price { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+.scan-price > span { font-family: var(--font-mono); font-size: 1.15rem; font-weight: 700; }
+.scan-price .analog-btn-toggle { padding: 4px 9px; min-height: 0; }
+.scan-card dd small { color: var(--text-secondary); font-weight: 400; }
+.scan-foot { display: block; margin-top: 10px; }
+.scan-bar { position: relative; height: 10px; border-radius: 5px; background: var(--bg-elevated); margin: 10px 0 6px; }
+.scan-bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.scan-bar b { position: absolute; left: calc(50% - 1px); top: -4px; bottom: -4px; width: 2px; background: var(--text-primary); }
+@media (max-width: 600px) { .scan-top { flex-direction: column; } }
