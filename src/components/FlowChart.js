@@ -8,10 +8,10 @@ const PERPS = { key: 'perpCvd', cls: 'main', label: 'Perps' };
 const BINANCE_SPOT = { key: 'binanceSpotCvd', cls: 'spot', label: 'Binance spot' };
 const COINBASE_SPOT = { key: 'coinbaseCvd', cls: 'coinbase', label: 'Coinbase spot' };
 const PANELS = [
-  { id: 'price', title: 'Price', h: 210, lines: [{ key: 'price', cls: 'main' }] },
-  { id: 'binance', title: 'Binance CVD, perps and spot', h: 160, lines: [PERPS, BINANCE_SPOT], zero: true },
-  { id: 'spot', title: 'Spot CVD, Binance and Coinbase', h: 160, lines: [BINANCE_SPOT, COINBASE_SPOT], zero: true },
-  { id: 'oi', title: 'Open interest', h: 120, lines: [{ key: 'oi', cls: 'main' }] },
+  { id: 'price', title: 'Price', h: 240, lines: [{ key: 'price', cls: 'main' }] },
+  { id: 'binance', title: 'Binance CVD, perps and spot', h: 180, lines: [PERPS, BINANCE_SPOT], zero: true },
+  { id: 'spot', title: 'Spot CVD, Binance and Coinbase', h: 180, lines: [BINANCE_SPOT, COINBASE_SPOT], zero: true },
+  { id: 'oi', title: 'Open interest', h: 140, lines: [{ key: 'oi', cls: 'main' }] },
 ];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -40,7 +40,7 @@ function segments(points, key) {
   return out;
 }
 
-export default function FlowChart({ points, selection, onSelect }) {
+export default function FlowChart({ points, highlight, onHighlight }) {
   const wrapRef = useRef(null);
   const [width, setWidth] = useState(900);
   const [hover, setHover] = useState(null);
@@ -85,8 +85,9 @@ export default function FlowChart({ points, selection, onSelect }) {
     return clamp(Math.round(((e.clientX - r.left - M.left) / plotW) * (n - 1)), 0, n - 1);
   };
 
-  const sel = drag ? [Math.min(...drag), Math.max(...drag)] : selection;
-  const [a, b] = sel;
+  const shown = drag && drag[0] !== drag[1] ? [Math.min(...drag), Math.max(...drag)] : highlight;
+  // Without a highlight the whole line is bright
+  const [a, b] = shown ?? [0, n - 1];
   const line = (seg, y) => seg.map(([i, v]) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   const spanHours = n > 1 ? (points[n - 1].time - points[0].time) / HOUR_MS : 0;
   const every = (spanHours > 30 ? 12 : 3) * (width < 560 ? 2 : 1);
@@ -101,7 +102,7 @@ export default function FlowChart({ points, selection, onSelect }) {
         width={width}
         height={height}
         role="img"
-        aria-label="Price, cumulative volume delta and open interest over time. The selected window is highlighted."
+        aria-label="Price, cumulative volume delta and open interest over time."
         style={{ touchAction: 'pan-y' }}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -114,7 +115,7 @@ export default function FlowChart({ points, selection, onSelect }) {
           setDrag((d) => (d ? [d[0], i] : d));
         }}
         onPointerUp={() => {
-          if (drag && Math.abs(drag[1] - drag[0]) >= 2) onSelect([Math.min(...drag), Math.max(...drag)]);
+          if (drag) onHighlight(Math.abs(drag[1] - drag[0]) >= 2 ? [Math.min(...drag), Math.max(...drag)] : null);
           setDrag(null);
         }}
         onPointerCancel={() => setDrag(null)}
@@ -129,7 +130,7 @@ export default function FlowChart({ points, selection, onSelect }) {
         {panels.map((p) => (
           <g key={p.id}>
             <text x={M.left} y={p.top - 11} className="flow-title">{p.title}</text>
-            <rect x={x(a)} y={p.top} width={Math.max(1, x(b) - x(a))} height={p.h} className="flow-window" />
+            {shown && <rect x={x(a)} y={p.top} width={Math.max(1, x(b) - x(a))} height={p.h} className="flow-window" />}
             {p.empty ? (
               <text x={M.left + plotW / 2} y={p.top + p.h / 2} textAnchor="middle" className="wk-axis">No data yet</text>
             ) : (

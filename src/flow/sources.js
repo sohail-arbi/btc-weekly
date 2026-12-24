@@ -79,16 +79,37 @@ function saveSpotCache(product, hour) {
   }
 }
 
-export async function fetchSpotHour(product, start, signal) {
+async function fetchSpotRounds(product, start, signal) {
   // A busy hour can take several rounds; each one continues where the last stopped
-  for (let round = 0; round < 6; round++) {
+  for (let round = 0; round < 8; round++) {
     const res = await fetch(`/api/coinbase-flow?product=${product}&start=${start}`, { signal });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`);
     if (json.pending) continue;
-    const hour = { start, delta: json.delta, volume: json.volume, close: json.close, complete: json.complete };
+    const hour = { start, delta: json.delta, close: json.close, complete: json.complete };
     if (hour.complete) saveSpotCache(product, hour);
     return hour;
   }
   throw new Error('Coinbase is taking too long');
+}
+
+const pause = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    const id = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => {
+      clearTimeout(id);
+      reject(signal.reason);
+    }, { once: true });
+  });
+
+/** Coinbase limits how fast trades can be read, so a refused hour is simply asked for again a little later */
+export async function fetchSpotHour(product, start, signal) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetchSpotRounds(product, start, signal);
+    } catch (err) {
+      if (signal.aborted || attempt >= 6) throw err;
+      await pause(attempt * 2000, signal);
+    }
+  }
 }

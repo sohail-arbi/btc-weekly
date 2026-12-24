@@ -13,9 +13,11 @@ const STEP_MS = 60000;
 const STEPS = 60;
 const MAX_AGE_MS = 31 * 24 * HOUR_MS;
 const PAGE = 1000;
-const REQUEST_GAP_MS = 125;
+const REQUEST_GAP_MS = 140;
+/** Pause for everyone after Coinbase says we are too fast */
+const COOL_DOWN_MS = 1500;
 const TIME_BUDGET_MS = 42000;
-const PARALLEL = 8;
+const PARALLEL = 6;
 const MAX_CACHED_HOURS = 400;
 
 const hours = new Map();
@@ -37,7 +39,8 @@ async function getJson(url) {
       });
       if (res.ok) return await res.json();
       lastError = new Error(`Coinbase answered ${res.status}`);
-      if (res.status !== 429 && res.status < 500) break;
+      if (res.status === 429) nextSlot = Math.max(nextSlot, Date.now() + COOL_DOWN_MS);
+      else if (res.status < 500) break;
     } catch (err) {
       lastError = err;
     }
@@ -64,7 +67,6 @@ function addTrades(state, trades, afterId) {
     // "side" is the resting order, so a "sell" trade means someone bought at market
     const size = Number(t.size);
     state.delta[i] += t.side === 'sell' ? size : -size;
-    state.volume[i] += size;
     if (id > state.closeId[i]) {
       state.closeId[i] = id;
       state.close[i] = Number(t.price);
@@ -81,7 +83,6 @@ async function loadHour(product, start) {
     state = {
       start,
       delta: Array(STEPS).fill(0),
-      volume: Array(STEPS).fill(0),
       close: Array(STEPS).fill(null),
       closeId: Array(STEPS).fill(0),
       doneId: await lastTradeId(product, start),
@@ -104,21 +105,26 @@ async function loadHour(product, start) {
     state.finishing = finished;
   }
 
+  // A refused page goes back in the queue. Whatever is left when time runs out is finished by the next request.
+  let failures = 0;
+  let lastError = null;
+  const total = state.pages.length;
   const worker = async () => {
-    while (state.pages.length && Date.now() < deadline) {
+    while (state.pages.length && Date.now() < deadline && failures < 25) {
       const page = state.pages.pop();
       try {
         const url = `https://api.exchange.coinbase.com/products/${product}/trades?limit=${PAGE}&after=${page.cursor}`;
         addTrades(state, await getJson(url), page.afterId);
       } catch (err) {
-        state.pages.push(page);
-        throw err;
+        state.pages.unshift(page);
+        failures++;
+        lastError = err;
       }
     }
   };
-  const results = await Promise.allSettled(Array.from({ length: PARALLEL }, worker));
-  const failed = results.find((r) => r.status === 'rejected');
-  if (failed) throw failed.reason;
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+  // No progress at all means Coinbase is not reachable
+  if (lastError && state.pages.length === total) throw lastError;
   if (!state.pages.length && state.finishing) state.complete = true;
   return state;
 }
@@ -139,7 +145,7 @@ export async function GET(request) {
     const state = await running.get(key);
     const pending = state.pages.length > 0;
     return NextResponse.json(
-      { success: true, start, pending, complete: state.complete, delta: round(state.delta), volume: round(state.volume), close: state.close },
+      { success: true, start, pending, complete: state.complete, delta: round(state.delta), close: state.close },
       {
         headers: {
           'Cache-Control': state.complete

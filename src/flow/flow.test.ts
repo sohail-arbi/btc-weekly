@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOUR_MS, TIMEFRAMES, buildSeries, parseBinanceKlines, rangeFor, readWindow, windowStats } from './flow.ts';
+import { HOUR_MS, TIMEFRAMES, buildSeries, parseBinanceKlines, rangeFor } from './flow.ts';
 import type { SpotHour } from './flow.ts';
 
 const STEP_MS = TIMEFRAMES['5m'];
 const FROM = Date.UTC(2026, 11, 15);
 const TO = FROM + 3 * HOUR_MS;
-const perp = Array.from({ length: 36 }, (_, i) => ({ time: FROM + i * STEP_MS, close: 100 + i, delta: 1, volume: 10 }));
+const perp = Array.from({ length: 36 }, (_, i) => ({ time: FROM + i * STEP_MS, close: 100 + i, delta: 1 }));
 const spotBars = perp.map((b) => ({ ...b, close: 70, delta: -1 }));
-const spotHour = (h: number): SpotHour => ({ start: FROM + h * HOUR_MS, delta: Array(60).fill(0.1), volume: Array(60).fill(20), close: Array(60).fill(50), complete: true });
+const spotHour = (h: number): SpotHour => ({ start: FROM + h * HOUR_MS, delta: Array(60).fill(0.1), close: Array(60).fill(50), complete: true });
 const oi = (base: number, skip = -1) =>
   Array.from({ length: 36 }, (_, i) => ({ time: FROM + i * STEP_MS, oi: base - i })).filter((_, i) => i !== skip);
 
@@ -50,18 +50,6 @@ test('without Binance the price comes from Coinbase', () => {
   assert.equal(s.priceSource, 'Coinbase spot');
   assert.equal(s.points[5].price, 50);
   assert.equal(s.points[5].perpCvd, null);
-});
-
-test('price up with OI down reads as short covering', () => {
-  const s = buildSeries(FROM, TO, perp, { Binance: oi(1000) }, spotBars, [0, 1, 2].map(spotHour));
-  const stats = windowStats(s.points, 30, 5)!;
-  assert.equal(stats.perpDelta, 25);
-  assert.equal(stats.oiChange, -25);
-  assert.equal(readWindow(stats).title, 'Looks like short covering');
-  assert.equal(stats.perpShare, 10);
-  assert.ok(Math.abs(stats.coinbaseShare! - 0.5) < 1e-9);
-  assert.equal(stats.binanceSpotShare, -10);
-  assert.match(readWindow(stats).lines[1], /Binance spot was net selling and Coinbase spot was balanced, so this was a perp-led move/);
 });
 
 test('last 24 hours starts on a full hour', () => {

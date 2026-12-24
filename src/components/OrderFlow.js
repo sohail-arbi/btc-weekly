@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { TIMEFRAMES, buildSeries, hoursIn, rangeFor, readWindow, windowStats } from '@/flow/flow';
+import { TIMEFRAMES, buildSeries, hoursIn, rangeFor } from '@/flow/flow';
 import { fetchBinanceOi, fetchBybitOi, fetchBinanceSpotBars, fetchPerpBars, fetchSpotHour, readSpotCache } from '@/flow/sources';
-import FlowChart, { fmtFlowPrice, fmtPkt, fmtSigned, fmtTime } from '@/components/FlowChart';
+import FlowChart, { fmtFlowPrice } from '@/components/FlowChart';
 import SiteHeader from '@/components/SiteHeader';
 
 const COINS = [
@@ -12,7 +12,6 @@ const COINS = [
   { symbol: 'SOLUSDT', product: 'SOL-USD', name: 'Solana', unit: 'SOL' },
 ];
 const RANGES = [['last24', 'Last 24h'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['days3', '3 days']];
-const DEFAULT_WINDOW_MS = 6 * 3600000;
 const REFRESH_MS = 60000;
 const EMPTY = { perp: null, binanceSpot: null, binanceOi: null, bybitOi: null, spot: {}, errors: {}, settled: {} };
 
@@ -67,14 +66,17 @@ function useFlowData(coin, rangeId, tf) {
       // Newest first, a few hours at a time
       const queue = hours.filter((h) => !spotDone.has(h)).reverse();
       let spotError = null;
+      let failedInRow = 0;
       const worker = async () => {
-        while (queue.length && !signal.aborted && !spotError) {
+        while (queue.length && !signal.aborted && failedInRow < 3) {
           const h = queue.shift();
           try {
             const hour = await fetchSpotHour(coin.product, h, signal);
+            failedInRow = 0;
             if (hour.complete) spotDone.add(h);
             patch((s) => ({ spot: { ...s.spot, [h]: hour } }));
           } catch (err) {
+            failedInRow++;
             spotError = err?.message || 'failed';
           }
         }
@@ -84,7 +86,7 @@ function useFlowData(coin, rangeId, tf) {
         load('binanceSpot', fetchBinanceSpotBars(coin.symbol, tf, range.from, range.to, signal)),
         load('binanceOi', fetchBinanceOi(coin.symbol, tf, range.from, range.to, signal)),
         load('bybitOi', fetchBybitOi(coin.symbol, tf, range.from, range.to, signal)),
-        Promise.all([worker(), worker(), worker()]).then(() =>
+        Promise.all([worker(), worker()]).then(() =>
           patch((s) => ({ errors: { ...s.errors, spot: spotError }, settled: { ...s.settled, spot: true } }))
         ),
       ]);
@@ -122,18 +124,13 @@ export default function OrderFlow() {
   const points = series?.points ?? [];
   const hasPrice = points.some((p) => p.price !== null);
 
-  // Selection is kept as times, so it stays put when new candles arrive
-  let sel = [Math.max(0, points.length - 1 - DEFAULT_WINDOW_MS / TIMEFRAMES[tf]), points.length - 1];
+  // The highlight is kept as times, so it stays put when new candles arrive
+  let highlight = null;
   if (picked) {
     const a = points.findIndex((p) => p.time >= picked[0]);
-    let b = -1;
-    points.forEach((p, i) => {
-      if (p.time <= picked[1]) b = i;
-    });
-    if (a >= 0 && b > a) sel = [a, b];
+    const b = points.findLastIndex((p) => p.time <= picked[1]);
+    if (a >= 0 && b > a) highlight = [a, b];
   }
-  const stats = hasPrice ? windowStats(points, sel[0], sel[1]) : null;
-  const read = stats && readWindow(stats);
 
   const change = (fn) => (v) => {
     fn(v);
@@ -151,18 +148,14 @@ export default function OrderFlow() {
   const totalHours = data?.range ? hoursIn(data.range.from, data.range.to).length : 0;
   const spotHours = data ? Object.keys(data.spot).length : 0;
   const status = (name) => (!data || (!data.settled[name] && !data.errors[name]) ? 'loading' : data.errors[name] ? 'error' : 'ok');
-  const spotStatus = data?.errors.spot ? 'error' : spotHours >= totalHours && totalHours > 0 ? 'ok' : 'loading';
-  const sources = [
-    ['Binance perps, price and CVD', status('perp')],
-    ['Binance open interest', status('binanceOi')],
-    ['Bybit open interest', status('bybitOi')],
-    ['Binance spot CVD', status('binanceSpot')],
-    ['Coinbase spot CVD', spotStatus, `${spotHours} of ${totalHours} hours`],
-  ];
-  const anyError = sources.some((s) => s[1] === 'error');
+  const failed = [
+    ['Binance perps', 'perp'],
+    ['Binance open interest', 'binanceOi'],
+    ['Bybit open interest', 'bybitOi'],
+    ['Binance spot', 'binanceSpot'],
+    ['Coinbase spot', 'spot'],
+  ].filter(([, name]) => status(name) === 'error').map(([label]) => label);
   const last = points[points.length - 1];
-  const amount = (v, share) =>
-    v === null ? 'No data' : `${fmtSigned(v)} ${coin.unit}${share === null ? '' : ` (${share >= 0 ? '+' : ''}${share.toFixed(1)}%)`}`;
 
   return (
     <div className="app-shell">
@@ -170,7 +163,7 @@ export default function OrderFlow() {
         {last?.price != null && <div className="btc-price-header">${fmtFlowPrice(last.price)}</div>}
       </SiteHeader>
       <main className="main" style={{ flex: 1, padding: '20px 0 36px' }}>
-        <div className="container analog-workspace">
+        <div className="container">
           <section className="wk-card analog-chart-col">
             <div className="wk-bar">
               <Toggle label="Coin" options={COINS.map((c) => [c.symbol, c.name])} value={symbol} onChange={change(setSymbol)} />
@@ -180,8 +173,8 @@ export default function OrderFlow() {
             {hasPrice ? (
               <FlowChart
                 points={points}
-                selection={sel}
-                onSelect={([a, b]) => setPicked([points[a].time, points[b].time])}
+                highlight={highlight}
+                onHighlight={(range) => setPicked(range && [points[range[0]].time, points[range[1]].time])}
               />
             ) : (
               <div className="wk-state">
@@ -195,63 +188,22 @@ export default function OrderFlow() {
                 )}
               </div>
             )}
+            {data && spotHours < totalHours && status('spot') !== 'error' && (
+              <p className="wk-note" role="status">
+                Loading Coinbase spot, {spotHours} of {totalHours} hours. It is counted from every trade, so the first load takes a few minutes.
+              </p>
+            )}
+            {failed.length > 0 && (
+              <p className="wk-note" role="alert">
+                No answer from {failed.join(', ')}. It is tried again every minute.{' '}
+                <button type="button" className="wk-link" onClick={retry}>Try now</button>
+              </p>
+            )}
             <p className="wk-note">
-              Drag across the chart to study a different window. Times are UTC. CVD and open interest are in {coin.unit}.
+              Times are UTC, amounts in {coin.unit}. Drag to highlight part of the chart, click to clear.
               {tf === '1m' ? ' Exchanges publish open interest every 5 minutes, so that line moves in steps.' : ''}
             </p>
           </section>
-
-          <aside className="analog-panel-col">
-            <div>
-              <h2 className="wk-head">{read ? read.title : `${coin.name} order flow`}</h2>
-              {stats && (
-                <p className="wk-sub">
-                  {fmtTime(points[sel[0]].time)} to {fmtTime(points[sel[1]].time)} UTC ({fmtPkt(points[sel[0]].time)} to {fmtPkt(points[sel[1]].time)} PKT)
-                </p>
-              )}
-              {picked && <button type="button" className="wk-link" onClick={() => setPicked(null)}>Back to last 6 hours</button>}
-            </div>
-            {stats && (
-              <>
-                <dl className="wk-record">
-                  <div><dt>Price</dt><dd>{stats.pricePct >= 0 ? '+' : ''}{stats.pricePct.toFixed(2)}%</dd></div>
-                  <div><dt>Perps CVD</dt><dd>{amount(stats.perpDelta, stats.perpShare)}</dd></div>
-                  <div><dt>Binance spot CVD</dt><dd>{amount(stats.binanceSpotDelta, stats.binanceSpotShare)}</dd></div>
-                  <div><dt>Coinbase spot CVD</dt><dd>{amount(stats.coinbaseDelta, stats.coinbaseShare)}</dd></div>
-                  <div>
-                    <dt>Open interest</dt>
-                    <dd>{stats.oiChange === null ? 'No data' : `${fmtSigned(stats.oiChange)} ${coin.unit} (${stats.oiPct >= 0 ? '+' : ''}${stats.oiPct.toFixed(1)}%)`}</dd>
-                  </div>
-                </dl>
-                <div className="wk-read">
-                  {read.lines.map((l) => <p key={l}>{l}</p>)}
-                </div>
-                <p className="wk-sub">CVD % is net buying as a share of all volume in the window. This describes what happened, and does not predict what comes next. Not financial advice.</p>
-              </>
-            )}
-            <div>
-              <h3 className="wk-title">Data</h3>
-              <ul className="flow-sources">
-                {sources.map(([label, s, extra]) => (
-                  <li key={label}>
-                    <span>{label}</span>
-                    <span className={s}>{s === 'ok' ? 'Live' : s === 'error' ? 'No answer' : extra || 'Loading'}</span>
-                  </li>
-                ))}
-              </ul>
-              {spotStatus === 'loading' && data && (
-                <p className="wk-sub">Coinbase spot is counted from every single trade, so the first load of a day takes a few minutes. Finished hours are saved.</p>
-              )}
-              {anyError && (
-                <>
-                  <p className="wk-sub">Binance and Bybit do not serve every country, and some networks block them. The rest of the page still works without them.</p>
-                  <button type="button" className="wk-btn" onClick={retry}>Try again</button>
-                </>
-              )}
-              {series?.oiSources.length === 1 && <p className="wk-sub">Open interest shows {series.oiSources[0]} only.</p>}
-              {series?.priceSource && series.priceSource !== 'Binance perp' && <p className="wk-sub">Price is from {series.priceSource}, because Binance perps have not answered.</p>}
-            </div>
-          </aside>
         </div>
       </main>
     </div>
