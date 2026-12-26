@@ -1,16 +1,17 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { extremeHours, formatHoursIn, formatPrice, quantile, reachLevels, sessionPath, usualPath } from '@/analog/outcomes';
+import { formatHoursIn, formatPrice, reachLevels, sessionPath, usualPath } from '@/analog/outcomes';
+import { formatUtcHour, weekTime } from '@/analog/time';
 
-const M = { top: 26, right: 64, bottom: 100 };
-const HEIGHT = 560;
+const M = { top: 26, right: 64, bottom: 66 };
+const HEIGHT = 540;
 /** Room after the close for the target labels on wide screens */
 const LABELS = 118;
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-export default function OutcomeChart({ analysis, previous, scenarios, anchor, highlighted, editing, onBoxChange, onHoursChange }) {
+export default function OutcomeChart({ analysis, previous, scenarios, anchor, highlighted, editing, timeWindow, onBoxChange, onHoursChange }) {
   const wrapRef = useRef(null);
   const svgRef = useRef(null);
   const dragRef = useRef(null);
@@ -37,7 +38,6 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
   // Targets and timing only make sense for one scenario at a time
   const only = scenarios.length === 1 ? scenarios[0] : null;
   const levels = useMemo(() => (only ? reachLevels(only.group, analysis, only.up, anchor) : []), [only, analysis, anchor]);
-  const timing = useMemo(() => (only ? extremeHours(only.group, analysis, only.up) : []), [only, analysis]);
   const oneDay = useMemo(() => {
     if (!highlighted) return null;
     return sessionPath(highlighted.session, period)
@@ -52,11 +52,18 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
     ...bars.flatMap((b) => [b.low, b.high]),
     ...paths.flatMap((s) => s.path.flatMap((p) => p.outer)),
     ...levels.map((l) => l.price),
+    ...(timeWindow ? [timeWindow.low, timeWindow.high] : []),
     ...(oneDay ?? []).map(([, p]) => p),
     ...(editing ? [boxLo, boxHi] : []),
   ];
   let lo = Math.min(...shown);
   let hi = Math.max(...shown);
+  // Leave room for the label above or below the time window box
+  if (timeWindow && only) {
+    const room = (hi - lo) * 0.1;
+    if (only.up) hi = Math.max(hi, timeWindow.high + room);
+    else lo = Math.min(lo, timeWindow.low - room);
+  }
   const pad = (hi - lo) * 0.04;
   lo -= pad;
   hi += pad;
@@ -138,12 +145,16 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
     labelYs.push({ ...l, y: Math.max(y(l.price) + 4, last + 17) });
   }
   const levelsFrom = x(anchor === 'open' ? 0 : hours);
-  const stripY = railY - 42;
-  const marks = [];
-  for (const q of timing.length ? [0.5, 0.25, 0.75] : []) {
-    const hour = quantile(timing, q) + half;
-    if (marks.every((m) => Math.abs(x(hour) - x(m.hour)) >= 34)) marks.push({ q, hour });
-  }
+  // The time window box, with its two label lines kept inside the plot
+  const win = timeWindow && only && {
+    x: x(timeWindow.fromHour),
+    w: x(timeWindow.toHour) - x(timeWindow.fromHour),
+    y: y(timeWindow.high),
+    h: Math.max(8, y(timeWindow.low) - y(timeWindow.high)),
+    clock: period.id === 'day' ? `${formatUtcHour(timeWindow.fromHour)}–${formatUtcHour(timeWindow.toHour % 24)} UTC` : `${weekTime(timeWindow.fromHour)} – ${weekTime(timeWindow.toHour)}`,
+  };
+  const winLabelX = win && clamp(win.x + win.w / 2, x(0) + 84, x(total) - 84);
+  const winLabelY = win && (only.up ? Math.max(M.top + 14, win.y - 25) : Math.min(railY - 32, win.y + win.h + 19));
   const extremeHour = (side === 'low' ? snap.lowHour : snap.highHour) + half;
   const extremeY = y(side === 'low' ? snap.low : snap.high);
 
@@ -173,9 +184,6 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
         <line x1={x(total)} x2={x(total)} y1={M.top} y2={railY} stroke="var(--bearish)" />
         <line x1={x(hours)} x2={x(hours)} y1={M.top} y2={railY} stroke="var(--accent)" strokeWidth={2} />
 
-        {only && levels.length > 0 && (
-          <rect x={levelsFrom} width={x(total) - levelsFrom} y={Math.min(y(levels[0].price), y(levels[2].price))} height={Math.abs(y(levels[0].price) - y(levels[2].price))} className="wk-zone" />
-        )}
         {paths.map((s) => (
           <g key={s.id} fill={s.color} pointerEvents="none">
             {only && <polygon points={band(s.path, 'outer')} opacity={0.16} />}
@@ -253,17 +261,13 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
         <text x={x(0) + 6} y={16} className="wk-end">{title} open</text>
         <text x={x(total) - 6} y={16} textAnchor="end" className="wk-end">{title} close</text>
 
-        {marks.length > 0 && (
-          <g>
-            <title>{`When the ${only.up ? 'high' : 'low'} of the remaining ${period.noun} formed`}</title>
-            <rect x={x(hours)} y={stripY} width={x(total) - x(hours)} height={12} rx={3} className="wk-strip" />
-            {marks.map(({ q, hour }) => (
-              <g key={q}>
-                <line x1={x(hour)} x2={x(hour)} y1={stripY - 3} y2={stripY + 15} stroke="var(--gold)" strokeWidth={2} />
-                <text x={x(hour)} y={stripY - 7} textAnchor="middle" className="wk-end wk-mark">{q * 100}%</text>
-              </g>
-            ))}
-            {!narrow && <text x={x(hours) - 8} y={stripY + 10} textAnchor="end" className="wk-end wk-mark">{only.up ? 'High' : 'Low'} made by</text>}
+        {win && (
+          <g pointerEvents="none">
+            <rect x={win.x} y={win.y} width={win.w} height={win.h} rx={3} className="wk-window" />
+            <text x={winLabelX} y={winLabelY} textAnchor="middle" className="wk-end">
+              <tspan className="wk-target-share">{timeWindow.share.toFixed(0)}%</tspan> made the {only.up ? 'high' : 'low'} here
+              <tspan x={winLabelX} dy={17}>{win.clock}</tspan>
+            </text>
           </g>
         )}
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Candle } from './types.ts';
-import { DEFAULT_OPTIONS, HOUR_MS, PERIODS, analyzeTarget, groupCandles, rateRange, runOutcomeAnalysis, periodStartMs, reachLevels, extremeHours, usualPath } from './outcomes.ts';
+import { DEFAULT_OPTIONS, HOUR_MS, PERIODS, analyzeTarget, groupCandles, rateRange, runOutcomeAnalysis, periodStartMs, reachLevels, extremeWindow, usualPath } from './outcomes.ts';
 
 const LOW_OPTIONS = { ...DEFAULT_OPTIONS, side: 'low' as const, sameDayType: true };
 const WEEK = PERIODS.week;
@@ -74,5 +74,7 @@ test('usual path starts at the current price; targets and timing come from after
   assert.deepEqual([path[0].hour, path[0].mid, path[path.length - 1].hour], [84, 100, 168]);
   assert.deepEqual(reachLevels(res.broke, res, false, 'now').map((l) => Math.round(l.price)), [90, 90, 90]);
   assert.deepEqual(reachLevels(res.broke, res, false, 'open').map((l) => l.hit), [false, false, false]);
-  assert.deepEqual(extremeHours(res.broke, res, false), [120, 120, 120, 120, 120]);
+  const w = extremeWindow(res.broke, res, false, 'open')!;
+  assert.ok(w.fromHour <= 120 && w.toHour > 120 && w.toHour - w.fromHour === 6);
+  assert.deepEqual([w.share, w.usualShare, w.doneShare, Math.round(w.low)], [100, 100, 0, 90]);
 });

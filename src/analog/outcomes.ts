@@ -152,6 +152,8 @@ export interface OutcomeAnalysis {
   matches: Match[];
   kept: Match[];
   broke: Match[];
+  /** Every past session that was compared, matching or not */
+  pool: Match[];
   keptPct: number | null;
   /** 95% range for the true rate, given how few sessions there are */
   keptRange: [number, number] | null;
@@ -346,6 +348,7 @@ export function analyzeTarget(
     matches,
     kept,
     broke: matches.filter((m) => !m.kept),
+    pool,
     keptPct: matches.length ? (kept.length / matches.length) * 100 : null,
     keptRange: rateRange(kept.length, matches.length),
     baselineKeptPct: pool.length ? (pool.filter((m) => m.kept).length / pool.length) * 100 : null,
@@ -568,20 +571,68 @@ export function reachLevels(
   });
 }
 
-/** Hours at which each past session made its high (or low) of the time after hour N, earliest first */
-export function extremeHours(group: Match[], a: OutcomeAnalysis, up: boolean): number[] {
-  return group
-    .map((m) => {
-      let best = up ? -Infinity : Infinity;
-      let hour = a.hours;
-      for (const b of m.session.bars) {
-        if (b.hour < a.hours) continue;
-        if (up ? b.high > best : b.low < best) {
-          best = up ? b.high : b.low;
-          hour = b.hour;
-        }
+/** Where and when each past session made its high (or low): of the whole session, or of the time after hour N */
+export function extremePoints(group: Match[], a: OutcomeAnalysis, up: boolean, anchor: 'open' | 'now'): { hour: number; price: number }[] {
+  const from = anchor === 'open' ? 0 : a.hours;
+  return group.map((m) => {
+    let best = up ? -Infinity : Infinity;
+    let hour = from;
+    for (const b of m.session.bars) {
+      if (b.hour < from) continue;
+      if (up ? b.high > best : b.low < best) {
+        best = up ? b.high : b.low;
+        hour = b.hour;
       }
-      return hour;
-    })
-    .sort((p, q) => p - q);
+    }
+    return { hour, price: anchor === 'open' ? (best / m.session.open) * a.target.open : (best / m.snap.now) * a.snap.now };
+  });
+}
+
+/** "Most" of the group */
+const WINDOW_SHARE = 0.6;
+
+export interface TimeWindow {
+  fromHour: number;
+  toHour: number;
+  /** Middle 60% of the prices made inside the window */
+  low: number;
+  high: number;
+  /** % of the group that made it inside the window, and % of all past sessions with the same outcome */
+  share: number;
+  usualShare: number;
+  /** % of the group that had already made it by hour N */
+  doneShare: number;
+}
+
+/** The shortest window in which most of the group made its high (or low). Null when the times are spread out. */
+export function extremeWindow(group: Match[], a: OutcomeAnalysis, up: boolean, anchor: 'open' | 'now'): TimeWindow | null {
+  if (group.length < MIN_SCENARIO) return null;
+  const points = extremePoints(group, a, up, anchor);
+  const start = anchor === 'open' ? 0 : a.hours;
+  const total = a.period.hours;
+  const grid = a.period.id === 'day' ? 1 : 6;
+  const inside = (list: { hour: number }[], from: number, to: number) => list.filter((p) => p.hour >= from && p.hour < to);
+  const pct = (n: number, d: number) => (d ? (n / d) * 100 : 0);
+  // Even with no pattern at all, 60% of the time holds 60% of the lows, so a longer window says nothing
+  for (let len = grid; len < (total - start) * WINDOW_SHARE; len += grid) {
+    let best: { from: number; count: number } | null = null;
+    for (let from = start; from + len <= total; from += grid) {
+      const count = inside(points, from, from + len).length;
+      if (count >= points.length * WINDOW_SHARE && count > (best?.count ?? 0)) best = { from, count };
+    }
+    if (!best) continue;
+    const to = best.from + len;
+    const prices = inside(points, best.from, to).map((p) => (p as { price: number }).price);
+    const same = extremePoints(a.pool.filter((m) => m.kept === group[0].kept), a, up, anchor);
+    return {
+      fromHour: best.from,
+      toHour: to,
+      low: quantile(prices, 0.2)!,
+      high: quantile(prices, 0.8)!,
+      share: pct(best.count, points.length),
+      usualShare: pct(inside(same, best.from, to).length, same.length),
+      doneShare: pct(points.filter((p) => p.hour < a.hours).length, points.length),
+    };
+  }
+  return null;
 }

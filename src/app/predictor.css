@@ -1,5 +1,5 @@
 .wk-card { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 14px; min-width: 0; }
-.wk-chart { width: 100%; height: 560px; overflow: hidden; }
+.wk-chart { width: 100%; height: 540px; overflow: hidden; }
 .wk-chart svg { display: block; font-family: var(--font-mono); }
 .wk-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 10px; }
 .wk-toggle { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -68,9 +68,7 @@
 
 .wk-target { stroke: var(--gold); stroke-dasharray: 5 4; }
 .wk-target-share { fill: var(--gold); font-weight: 700; }
-.wk-zone, .wk-strip { fill: var(--gold-dim); }
-.wk-strip { stroke: var(--border-bright); }
-.wk-mark { font-size: 12px; }
+.wk-window { fill: var(--gold); fill-opacity: 0.2; stroke: var(--gold); stroke-width: 2; }
 .wk-scenario { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .wk-scenario p { margin: 0; font-size: 0.9rem; color: var(--text-secondary); }
 .wk-scenario strong { color: var(--text-primary); }

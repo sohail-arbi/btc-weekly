@@ -5,6 +5,7 @@ import { loadAnalogDataset, refreshLatestCandles } from '@/analog/dataLoader';
 import {
   DEFAULT_OPTIONS,
   MIN_SCENARIO,
+  extremeWindow,
   PERIODS,
   formatHoursIn,
   formatPrice,
@@ -15,7 +16,7 @@ import {
   scenarioIsUp,
   outcomeRead,
 } from '@/analog/outcomes';
-import { formatUtcHour, utcHourToPkt } from '@/analog/time';
+import { formatUtcHour, utcHourToPkt, weekTime } from '@/analog/time';
 import SiteHeader from '@/components/SiteHeader';
 import BiasPanel from '@/components/BiasPanel';
 import OutcomeChart from '@/components/OutcomeChart';
@@ -50,6 +51,7 @@ export default function OutcomePredictor() {
   const period = PERIODS[periodId];
   const [outcome, setOutcome] = useState('auto');
   const [editing, setEditing] = useState(false);
+  const [showWindow, setShowWindow] = useState(true);
   const [anchor, setAnchor] = useState('open');
   const [highlighted, setHighlighted] = useState(null);
   const [record, setRecord] = useState(null);
@@ -154,6 +156,9 @@ export default function OutcomePredictor() {
       .filter((s) => s.group.length >= MIN_SCENARIO);
   }, [analysis, picked]);
 
+  const only = scenarios.length === 1 ? scenarios[0] : null;
+  const timeWindow = useMemo(() => (only ? extremeWindow(only.group, analysis, only.up, anchor) : null), [only, analysis, anchor]);
+
   if (!analysis) {
     return (
       <div className="app-shell">
@@ -197,6 +202,8 @@ export default function OutcomePredictor() {
   ];
   const share = (g) => (matches.length ? (g.length / matches.length) * 100 : 0);
 
+  const clock = (h) => (isDay ? formatUtcHour(h % 24) : weekTime(h));
+
   const copyRead = async () => {
     const text = [`${name} ${period.adjective}, ${formatHoursIn(hours)} in, at ${formatPrice(snap.now)}`, ...read].join('\n');
     try {
@@ -237,6 +244,7 @@ export default function OutcomePredictor() {
                 anchor={anchor}
                 highlighted={highlightedMatch}
                 editing={editing}
+                timeWindow={showWindow ? timeWindow : null}
                 onBoxChange={(box) => patch({ box })}
                 onHoursChange={chooseHours}
               />
@@ -346,6 +354,27 @@ export default function OutcomePredictor() {
                 {picked === 'all' ? 'Tap a result to see only that one.' : 'Tap the other to switch, or the same one to see both.'} {matches.length} matches from {analysis.total} {plural}.
               </p>
             </div>
+
+            {only && (
+              <div>
+                <h3 className="wk-title">When the {only.up ? 'high' : 'low'} is usually made</h3>
+                {timeWindow ? (
+                  <>
+                    <dl className="wk-record">
+                      <div><dt>UTC</dt><dd>{clock(timeWindow.fromHour)} – {clock(timeWindow.toHour)}</dd></div>
+                      {isDay && <div><dt>Pakistan</dt><dd>{utcHourToPkt(timeWindow.fromHour % 24)} – {utcHourToPkt(timeWindow.toHour % 24)}</dd></div>}
+                      <div><dt>These {only.group.length} {plural}</dt><dd>{timeWindow.share.toFixed(0)}%</dd></div>
+                      <div><dt>Any {period.noun} that {only.id === 'kept' ? 'kept' : 'took out'} the {side}</dt><dd>{timeWindow.usualShare.toFixed(0)}%</dd></div>
+                      {anchor === 'open' && <div><dt>Already made by {formatHoursIn(hours)} in</dt><dd>{timeWindow.doneShare.toFixed(0)}%</dd></div>}
+                    </dl>
+                    <label className="wk-check">
+                      <input type="checkbox" checked={showWindow} onChange={(e) => setShowWindow(e.target.checked)} />
+                      <span>Show the box on the chart</span>
+                    </label>
+                  </>
+                ) : <p className="wk-sub">No clear time. It was spread across the {anchor === 'open' ? period.noun : `rest of the ${period.noun}`}.</p>}
+              </div>
+            )}
 
             <div className="wk-read">
               <h3 className="wk-title">{Title} read</h3>
