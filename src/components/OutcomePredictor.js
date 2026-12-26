@@ -240,7 +240,7 @@ export default function OutcomePredictor() {
               />
               <p className="wk-note">
                 The line is the usual path and the shading covers the middle {scenarios.length > 1 ? '30%' : '60%'} of those {plural}.
-                {scenarios.length === 1 && ` Dashed prices were reached by 80%, 50% and 20% of them.`}
+                {scenarios.length === 1 && ` Dashed prices were reached by 80%, 50% and 20% of them. That only counts if the ${side} ${picked === 'kept' ? 'holds' : 'breaks'}, so the real chance is lower.`}
                 {anchor === 'open' && ` Drawn from the open, so it does not follow the current price.`}
               </p>
             </section>
