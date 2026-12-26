@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadAnalogDataset, refreshLatestCandles } from '@/analog/dataLoader';
 import {
   DEFAULT_OPTIONS,
+  MIN_SCENARIO,
   PERIODS,
   formatHoursIn,
   formatPrice,
@@ -11,6 +12,7 @@ import {
   groupStats,
   runOutcomeAnalysis,
   runTrackRecord,
+  scenarioIsUp,
   outcomeRead,
 } from '@/analog/outcomes';
 import { formatUtcHour, utcHourToPkt } from '@/analog/time';
@@ -46,8 +48,9 @@ export default function OutcomePredictor() {
   const [opts, setOpts] = useState(DEFAULT_OPTIONS);
   const [periodId, setPeriodId] = useState('day');
   const period = PERIODS[periodId];
-  const [outcome, setOutcome] = useState('all');
-  const [anchor, setAnchor] = useState('now');
+  const [outcome, setOutcome] = useState('auto');
+  const [editing, setEditing] = useState(false);
+  const [anchor, setAnchor] = useState('open');
   const [highlighted, setHighlighted] = useState(null);
   const [record, setRecord] = useState(null);
   const [checking, setChecking] = useState(false);
@@ -106,11 +109,13 @@ export default function OutcomePredictor() {
     setError(null);
     setSymbol(s);
     setRecord(null);
+    setOutcome('auto');
     patch({ box: null, compareHours: null });
   };
 
   const changePeriod = (id) => {
     setPeriodId(id);
+    setOutcome('auto');
     patch({ box: null, compareHours: null });
   };
 
@@ -135,6 +140,18 @@ export default function OutcomePredictor() {
     </SiteHeader>
   );
 
+  // Memoised so that dragging or hovering does not rebuild the chart paths
+  const picked = outcome !== 'auto' ? outcome : analysis && analysis.broke.length > analysis.kept.length ? 'broke' : 'kept';
+  const scenarios = useMemo(() => {
+    if (!analysis) return [];
+    return (picked === 'all' ? ['kept', 'broke'] : [picked])
+      .map((id) => {
+        const up = scenarioIsUp(analysis.side, id);
+        return { id, group: analysis[id], up, color: up ? 'var(--bullish)' : 'var(--bearish)' };
+      })
+      .filter((s) => s.group.length >= MIN_SCENARIO);
+  }, [analysis, picked]);
+
   if (!analysis) {
     return (
       <div className="app-shell">
@@ -158,7 +175,8 @@ export default function OutcomePredictor() {
   }
 
   const { side, snap, kept, broke, matches, hours } = analysis;
-  const visible = outcome === 'kept' ? kept : outcome === 'broke' ? broke : matches;
+  const visible = picked === 'kept' ? kept : picked === 'broke' ? broke : matches;
+  const highlightedMatch = visible.find((m) => m.startMs === highlighted) ?? null;
   const stats = groupStats(visible);
   const read = outcomeRead(analysis);
   const at = (pct) => formatPrice(snap.now * (1 + pct / 100));
@@ -200,23 +218,30 @@ export default function OutcomePredictor() {
               <div className="wk-bar">
                 <Toggle label="Candle" options={[['day', 'Daily'], ['week', 'Weekly']]} value={periodId} onChange={changePeriod} />
                 <Toggle label="Coin" options={SYMBOLS} value={symbol} onChange={changeSymbol} />
-                <Toggle label="Draw lines from" options={[['now', 'Lines from now'], ['open', `From ${period.adjective} open`]]} value={anchor} onChange={setAnchor} />
+                <Toggle label="Draw lines from" options={[['now', 'From now'], ['open', `From ${period.adjective} open`]]} value={anchor} onChange={setAnchor} />
+              </div>
+              <div className="wk-scenario">
+                {scenarios.length ? scenarios.map((s) => (
+                  <p key={s.id}>
+                    <i style={{ background: s.color }} />
+                    <strong>If the {side} {s.id === 'kept' ? 'holds' : 'breaks'}</strong> ({share(s.group).toFixed(0)}% of {matches.length} similar {plural})
+                  </p>
+                )) : <p>Too few similar {plural} to draw a path. Try more history, or turn off price matching.</p>}
               </div>
               <OutcomeChart
                 analysis={analysis}
                 previous={previous}
-                visible={visible}
+                scenarios={scenarios}
                 anchor={anchor}
-                highlighted={highlighted}
-                boxIsManual={opts.box !== null}
+                highlighted={highlightedMatch}
+                editing={editing}
                 onBoxChange={(box) => patch({ box })}
                 onHoursChange={(h) => h >= period.minHours && chooseHours(h)}
               />
               <p className="wk-note">
-                {anchor === 'open'
-                  ? 'Lines start at the open. Where they end does not account for how far price has already moved, so do not read it as a target.'
-                  : `Each line shows what a similar ${period.noun} did next, starting from this price.`}{' '}
-                Gold dots are where those {plural} made their {side}. Drag the box to change which {plural} match.
+                The line is the usual path and the shading covers the middle {scenarios.length > 1 ? '30%' : '60%'} of those {plural}.
+                {scenarios.length === 1 && ` Dashed prices were reached by 80%, 50% and 20% of them.`}
+                {anchor === 'open' && ` Drawn from the open, so it does not follow the current price.`}
               </p>
             </section>
 
@@ -292,7 +317,8 @@ export default function OutcomePredictor() {
 
             <div>
               <h3 className="wk-title">Match {plural} with a similar</h3>
-              <Toggle label="Match by" options={[['low', 'Low'], ['high', 'High']]} value={side} onChange={(v) => patch({ side: v, box: null })} />
+              <Toggle label="Match by" options={[['low', 'Low'], ['high', 'High']]} value={side} onChange={(v) => { setOutcome('auto'); patch({ side: v, box: null }); }} />
+              <button type="button" className="wk-link" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? 'Hide match box' : 'Edit match box'}</button>{' '}
               {opts.box && <button type="button" className="wk-link" onClick={() => patch({ box: null })}>Reset box</button>}
             </div>
 
@@ -303,10 +329,10 @@ export default function OutcomePredictor() {
                   <button
                     key={c.id}
                     type="button"
-                    aria-pressed={outcome === c.id}
-                    className={`wk-outcome${outcome !== 'all' && outcome !== c.id ? ' dim' : ''}`}
+                    aria-pressed={picked === c.id}
+                    className={`wk-outcome${picked !== 'all' && picked !== c.id ? ' dim' : ''}`}
                     style={{ '--c': c.bull ? 'var(--bullish)' : 'var(--bearish)' }}
-                    onClick={() => { setOutcome((o) => (o === c.id ? 'all' : c.id)); setHighlighted(null); }}
+                    onClick={() => { setOutcome(picked === c.id ? 'all' : c.id); setHighlighted(null); }}
                   >
                     <span>{c.label}</span>
                     <strong>{matches.length ? `${share(c.group).toFixed(0)}%` : '--'}</strong>
@@ -315,7 +341,7 @@ export default function OutcomePredictor() {
                 ))}
               </div>
               <p className="wk-sub">
-                {outcome === 'all' ? 'Tap a result to see only those results.' : 'Tap it again to see both.'} {matches.length} matches from {analysis.total} {plural}.
+                {picked === 'all' ? 'Tap a result to see only that one.' : 'Tap the other to switch, or the same one to see both.'} {matches.length} matches from {analysis.total} {plural}.
               </p>
             </div>
 

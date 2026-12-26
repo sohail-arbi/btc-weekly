@@ -507,3 +507,68 @@ export function outcomeRead(a: OutcomeAnalysis): string[] {
   );
   return lines;
 }
+
+/** Fewer than this and a middle path means nothing */
+export const MIN_SCENARIO = 5;
+
+export interface PathPoint {
+  hour: number;
+  /** Prices: middle path, the middle 30% of sessions and the middle 60% */
+  mid: number;
+  inner: [number, number];
+  outer: [number, number];
+}
+
+/** The usual path of a group on today's prices, starting from the open or from the price at hour N */
+export function usualPath(group: Match[], a: OutcomeAnalysis, anchor: 'open' | 'now'): PathPoint[] {
+  const byHour = new Map<number, number[]>();
+  for (const m of group) {
+    for (const p of sessionPath(m.session, a.period)) {
+      if (anchor === 'now' && p.hour < a.hours) continue;
+      const ratio = 1 + p.pct / 100;
+      const price = anchor === 'open' ? a.target.open * ratio : (a.snap.now * ratio) / (1 + m.snap.nowPct / 100);
+      const list = byHour.get(p.hour);
+      if (list) list.push(price);
+      else byHour.set(p.hour, [price]);
+    }
+  }
+  return [...byHour]
+    .filter(([, prices]) => prices.length >= group.length / 2)
+    .sort((p, q) => p[0] - q[0])
+    .map(([hour, prices]) => {
+      const q = (v: number) => quantile(prices, v)!;
+      return { hour, mid: q(0.5), inner: [q(0.35), q(0.65)], outer: [q(0.2), q(0.8)] };
+    });
+}
+
+/** Up when the low held or the high broke, down when the high held or the low broke */
+export function scenarioIsUp(side: Side, outcome: 'kept' | 'broke'): boolean {
+  return (side === 'low') === (outcome === 'kept');
+}
+
+/** Prices that 80%, 50% and 20% of the group went on to reach after hour N */
+export function reachLevels(group: Match[], a: OutcomeAnalysis, up: boolean): { share: number; price: number }[] {
+  const moves = group.map((m) => (up ? m.maxUpPct : -m.maxDownPct));
+  return [80, 50, 20].map((share) => ({
+    share,
+    price: a.snap.now * (1 + quantile(moves, up ? 1 - share / 100 : share / 100)! / 100),
+  }));
+}
+
+/** Hours at which each past session made its high (or low) of the time after hour N, earliest first */
+export function extremeHours(group: Match[], a: OutcomeAnalysis, up: boolean): number[] {
+  return group
+    .map((m) => {
+      let best = up ? -Infinity : Infinity;
+      let hour = a.hours;
+      for (const b of m.session.bars) {
+        if (b.hour < a.hours) continue;
+        if (up ? b.high > best : b.low < best) {
+          best = up ? b.high : b.low;
+          hour = b.hour;
+        }
+      }
+      return hour;
+    })
+    .sort((p, q) => p - q);
+}

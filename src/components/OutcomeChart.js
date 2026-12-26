@@ -1,18 +1,16 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatHoursIn, formatPrice, sessionPath } from '@/analog/outcomes';
+import { extremeHours, formatHoursIn, formatPrice, quantile, reachLevels, sessionPath, usualPath } from '@/analog/outcomes';
 
-const M = { top: 14, right: 64, bottom: 62 };
-const HEIGHT = 520;
+const M = { top: 26, right: 64, bottom: 100 };
+const HEIGHT = 560;
+/** Room after the close for the target labels on wide screens */
+const LABELS = 118;
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-function dateLabel(ms) {
-  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-}
-
-export default function OutcomeChart({ analysis, previous, visible, anchor, highlighted, boxIsManual, onBoxChange, onHoursChange }) {
+export default function OutcomeChart({ analysis, previous, scenarios, anchor, highlighted, editing, onBoxChange, onHoursChange }) {
   const wrapRef = useRef(null);
   const svgRef = useRef(null);
   const dragRef = useRef(null);
@@ -35,38 +33,37 @@ export default function OutcomeChart({ analysis, previous, visible, anchor, high
     return [...before, ...target.bars];
   }, [previous, target, history, total]);
 
-  // Each line is redrawn on current prices, starting from the open or from the price at hour N
-  const lines = useMemo(
-    () =>
-      visible.map((m) => {
-        const pts =
-          anchor === 'open'
-            ? sessionPath(m.session, period).map((p) => [p.hour, target.open * (1 + p.pct / 100)])
-            : sessionPath(m.session, period)
-                .filter((p) => p.hour >= hours)
-                .map((p) => [p.hour, snap.now * ((1 + p.pct / 100) / (1 + m.snap.nowPct / 100))]);
-        return { m, pts, end: pts[pts.length - 1][1] };
-      }),
-    [visible, anchor, hours, snap.now, target.open, period]
-  );
+  const paths = useMemo(() => scenarios.map((s) => ({ ...s, path: usualPath(s.group, analysis, anchor) })), [scenarios, analysis, anchor]);
+  // Targets and timing only make sense for one scenario at a time
+  const only = scenarios.length === 1 ? scenarios[0] : null;
+  const levels = useMemo(() => (only ? reachLevels(only.group, analysis, only.up) : []), [only, analysis]);
+  const timing = useMemo(() => (only ? extremeHours(only.group, analysis, only.up) : []), [only, analysis]);
+  const oneDay = useMemo(() => {
+    if (!highlighted) return null;
+    return sessionPath(highlighted.session, period)
+      .filter((p) => anchor === 'open' || p.hour >= hours)
+      .map((p) => [p.hour, anchor === 'open' ? target.open * (1 + p.pct / 100) : (snap.now * (1 + p.pct / 100)) / (1 + highlighted.snap.nowPct / 100)]);
+  }, [highlighted, period, anchor, hours, target.open, snap.now]);
 
   const boxLo = target.open * (1 + box.minPct / 100);
   const boxHi = target.open * (1 + box.maxPct / 100);
-  let lo = boxLo;
-  let hi = boxHi;
-  for (const b of bars) {
-    if (b.low < lo) lo = b.low;
-    if (b.high > hi) hi = b.high;
-  }
-  for (const l of lines) for (const [, p] of l.pts) {
-    if (p < lo) lo = p;
-    if (p > hi) hi = p;
-  }
+  const shown = [
+    snap.now,
+    ...bars.flatMap((b) => [b.low, b.high]),
+    ...paths.flatMap((s) => s.path.flatMap((p) => p.outer)),
+    ...levels.map((l) => l.price),
+    ...(oneDay ?? []).map(([, p]) => p),
+    ...(editing ? [boxLo, boxHi] : []),
+  ];
+  let lo = Math.min(...shown);
+  let hi = Math.max(...shown);
   const pad = (hi - lo) * 0.04;
   lo -= pad;
   hi += pad;
 
-  const plotW = width - M.right;
+  const gutter = narrow ? 0 : LABELS;
+  const axisX = width - M.right;
+  const plotW = axisX - gutter;
   const plotH = HEIGHT - M.top - M.bottom;
   const x = (h) => ((h + history) / (total + history)) * plotW;
   const y = (p) => M.top + ((hi - p) / (hi - lo)) * plotH;
@@ -115,12 +112,9 @@ export default function OutcomeChart({ analysis, previous, visible, anchor, high
     dragRef.current = null;
   };
 
-  const colorOf = (m) => (m.kept === (side === 'low') ? 'var(--bullish)' : 'var(--bearish)');
   const barW = Math.max(1, (plotW / (total + history)) * period.barHours * 0.62);
   const half = period.barHours / 2;
   const title = period.id === 'day' ? 'Daily' : 'Weekly';
-  const ends = [...lines].sort((a, b) => b.end - a.end);
-  const extremes = ends.length > 1 ? [ends[0], ends[ends.length - 1]] : ends;
   const steps = Array.from({ length: total / period.stepHours - 1 }, (_, i) => (i + 1) * period.stepHours);
   const axis =
     period.id === 'week'
@@ -129,10 +123,24 @@ export default function OutcomeChart({ analysis, previous, visible, anchor, high
           text: narrow ? d[0] : `${d} ${new Date(target.startMs + i * 86400000).getUTCDate()}`,
         }))
       : [4, 8, 12, 16, 20].map((h) => ({ hour: h, text: narrow ? `${h}h` : `${String(h).padStart(2, '0')}:00` }));
-  const endBase = anchor === 'open' ? target.open : snap.now;
   const hitW = Math.min(24, x(period.stepHours) - x(0));
   const railY = HEIGHT - 34;
   const maxStep = isPrevious ? total : latestHours;
+  const line = (pts) => pts.map(([h, p]) => `${x(h).toFixed(1)},${y(p).toFixed(1)}`).join(' ');
+  const band = (path, key) => line([...path.map((p) => [p.hour, p[key][1]]), ...[...path].reverse().map((p) => [p.hour, p[key][0]])]);
+  const labelYs = [];
+  for (const l of [...levels].sort((a, b) => b.price - a.price)) {
+    const last = labelYs.length ? labelYs[labelYs.length - 1].y : -Infinity;
+    labelYs.push({ ...l, y: Math.max(y(l.price) + 4, last + 17) });
+  }
+  const stripY = railY - 42;
+  const marks = [];
+  for (const q of timing.length ? [0.5, 0.25, 0.75] : []) {
+    const hour = quantile(timing, q) + half;
+    if (marks.every((m) => Math.abs(x(hour) - x(m.hour)) >= 34)) marks.push({ q, hour });
+  }
+  const extremeHour = (side === 'low' ? snap.lowHour : snap.highHour) + half;
+  const extremeY = y(side === 'low' ? snap.low : snap.high);
 
   return (
     <div ref={wrapRef} className="wk-chart">
@@ -141,15 +149,15 @@ export default function OutcomeChart({ analysis, previous, visible, anchor, high
         width={width}
         height={HEIGHT}
         role="group"
-        aria-label={`This ${period.noun}'s price with ${visible.length} similar past ${period.noun}s`}
+        aria-label={`This ${period.noun}'s price and what similar past ${period.noun}s usually did next`}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={0} x2={plotW} y1={y(t)} y2={y(t)} className="wk-grid" />
-            <text x={plotW + 8} y={y(t) + 4} className="wk-axis">{formatPrice(t)}</text>
+            <line x1={0} x2={axisX} y1={y(t)} y2={y(t)} className="wk-grid" />
+            <text x={axisX + 8} y={y(t) + 4} className="wk-axis">{formatPrice(t)}</text>
           </g>
         ))}
         {axis.map(({ hour, text }) => (
@@ -160,20 +168,15 @@ export default function OutcomeChart({ analysis, previous, visible, anchor, high
         <line x1={x(total)} x2={x(total)} y1={M.top} y2={railY} stroke="var(--bearish)" />
         <line x1={x(hours)} x2={x(hours)} y1={M.top} y2={railY} stroke="var(--accent)" strokeWidth={2} />
 
-        {lines.map(({ m, pts, end }) => {
-          const on = highlighted === m.startMs;
-          return (
-            <g key={m.startMs} opacity={highlighted ? (on ? 1 : 0.12) : 0.5}>
-              <polyline
-                fill="none"
-                stroke={colorOf(m)}
-                strokeWidth={on ? 2.5 : 1.2}
-                points={pts.map(([h, p]) => `${x(h).toFixed(1)},${y(p).toFixed(1)}`).join(' ')}
-              />
-              <circle cx={x(total)} cy={y(end)} r={3.5} fill={colorOf(m)} />
-            </g>
-          );
-        })}
+        {only && levels.length > 0 && (
+          <rect x={x(hours)} width={x(total) - x(hours)} y={Math.min(y(levels[0].price), y(levels[2].price))} height={Math.abs(y(levels[0].price) - y(levels[2].price))} className="wk-zone" />
+        )}
+        {paths.map((s) => (
+          <g key={s.id} fill={s.color} pointerEvents="none">
+            {only && <polygon points={band(s.path, 'outer')} opacity={0.16} />}
+            <polygon points={band(s.path, 'inner')} opacity={0.24} />
+          </g>
+        ))}
 
         {bars.map((b) => {
           const c = b.close >= b.open ? 'var(--text-primary)' : 'var(--text-muted)';
@@ -186,38 +189,49 @@ export default function OutcomeChart({ analysis, previous, visible, anchor, high
           );
         })}
 
-        {!highlighted && extremes.map(({ m, end }, i) => (
-          <text key={m.startMs} x={x(total) - 9} y={y(end) + (i ? 15 : -7)} textAnchor="end" className="wk-end">
-            <tspan fill={colorOf(m)} fontWeight="700">
-              {end >= endBase ? '+' : ''}{((end / endBase - 1) * 100).toFixed(1)}%
-            </tspan>{' '}
-            {dateLabel(m.startMs)}
-          </text>
+        {paths.map((s) => (
+          <polyline key={s.id} fill="none" stroke={s.color} strokeWidth={2.5} strokeLinejoin="round" points={line(s.path.map((p) => [p.hour, p.mid]))} />
+        ))}
+        {oneDay && <polyline fill="none" stroke="var(--text-primary)" strokeWidth={1.5} strokeDasharray="5 3" points={line(oneDay)} />}
+
+        {labelYs.map((l) => (
+          <g key={l.share}>
+            <line x1={x(hours)} x2={x(total)} y1={y(l.price)} y2={y(l.price)} className="wk-target" />
+            <text x={narrow ? x(total) - 5 : x(total) + 8} y={narrow ? l.y - 9 : l.y} textAnchor={narrow ? 'end' : 'start'} className="wk-end">
+              <tspan className="wk-target-share">{l.share}%</tspan> {formatPrice(l.price)}
+            </text>
+          </g>
         ))}
 
-        <line x1={0} x2={plotW} y1={y(snap.now)} y2={y(snap.now)} stroke="var(--text-secondary)" strokeDasharray="2 4" />
-        <rect x={plotW + 2} y={y(snap.now) - 10} width={M.right - 4} height={20} rx={4} fill="var(--accent)" />
-        <text x={plotW + 8} y={y(snap.now) + 4} className="wk-axis" style={{ fill: 'var(--bg-primary)', fontWeight: 700 }}>{formatPrice(snap.now)}</text>
+        {!editing && (
+          <g pointerEvents="none">
+            <circle cx={x(extremeHour)} cy={extremeY} r={5} fill="none" stroke="var(--gold)" strokeWidth={2} />
+            <text x={x(extremeHour)} y={extremeY + (side === 'low' ? 21 : -12)} textAnchor="middle" className="wk-end">{title} {side}</text>
+          </g>
+        )}
+
+        <line x1={0} x2={axisX} y1={y(snap.now)} y2={y(snap.now)} stroke="var(--text-secondary)" strokeDasharray="2 4" />
+        <rect x={axisX + 2} y={y(snap.now) - 10} width={M.right - 4} height={20} rx={4} fill="var(--accent)" />
+        <text x={axisX + 8} y={y(snap.now) + 4} className="wk-axis" style={{ fill: 'var(--bg-primary)', fontWeight: 700 }}>{formatPrice(snap.now)}</text>
 
         {/* Search box: drag to move, corners to resize */}
-        <g style={{ touchAction: 'none' }}>
+        {editing && <g style={{ touchAction: 'none' }}>
           <rect
             x={x(box.fromHour)}
             y={y(boxHi)}
             width={Math.max(4, x(box.toHour) - x(box.fromHour))}
             height={Math.max(4, y(boxLo) - y(boxHi))}
             className="wk-box"
-            strokeDasharray={boxIsManual ? undefined : '5 4'}
             onPointerDown={(e) => startDrag('move', e)}
           >
             <title>{`Drag to change which ${period.noun}s match`}</title>
           </rect>
-          {visible.map((m) => (
+          {scenarios.flatMap((s) => s.group).map((m) => (
             <circle
               key={m.startMs}
               cx={x((side === 'low' ? m.snap.lowHour : m.snap.highHour) + half)}
               cy={y(target.open * (1 + (side === 'low' ? m.snap.lowPct : m.snap.highPct) / 100))}
-              r={highlighted === m.startMs ? 5 : 3}
+              r={highlighted === m ? 5 : 3}
               fill="var(--gold)"
               opacity={0.85}
               pointerEvents="none"
@@ -229,10 +243,24 @@ export default function OutcomeChart({ analysis, previous, visible, anchor, high
               <circle cx={x(h)} cy={y(p)} r={5} fill="var(--text-primary)" stroke="var(--gold)" strokeWidth={2} />
             </g>
           ))}
-        </g>
+        </g>}
 
-        <text x={x(0) + 6} y={M.top + 10} className="wk-end">{title} open</text>
-        <text x={x(total) - 6} y={M.top + 10} textAnchor="end" className="wk-end">{title} close</text>
+        <text x={x(0) + 6} y={16} className="wk-end">{title} open</text>
+        <text x={x(total) - 6} y={16} textAnchor="end" className="wk-end">{title} close</text>
+
+        {marks.length > 0 && (
+          <g>
+            <title>{`When the ${only.up ? 'high' : 'low'} of the remaining ${period.noun} formed`}</title>
+            <rect x={x(hours)} y={stripY} width={x(total) - x(hours)} height={12} rx={3} className="wk-strip" />
+            {marks.map(({ q, hour }) => (
+              <g key={q}>
+                <line x1={x(hour)} x2={x(hour)} y1={stripY - 3} y2={stripY + 15} stroke="var(--gold)" strokeWidth={2} />
+                <text x={x(hour)} y={stripY - 7} textAnchor="middle" className="wk-end wk-mark">{q * 100}%</text>
+              </g>
+            ))}
+            {!narrow && <text x={x(hours) - 8} y={stripY + 10} textAnchor="end" className="wk-end wk-mark">{only.up ? 'High' : 'Low'} made by</text>}
+          </g>
+        )}
 
         <line x1={x(0)} x2={x(total)} y1={railY} y2={railY} stroke="var(--border-bright)" strokeWidth={2} />
         {steps.map((h) => {
