@@ -364,13 +364,15 @@ export function runOutcomeAnalysis(
   let target = sessions[sessions.length - 1];
   let hours = options.compareHours ?? latestHours;
   let isPrevious = false;
+  // An hour picked by hand may be earlier than the first one shown automatically
+  const earliest = options.compareHours === null ? period.minHours : period.stepHours;
   // Too early in the period, or a step that has not happened yet: use the previous one
-  if (hours < period.minHours || hours > latestHours || target.startMs !== periodStartMs(nowMs, period)) {
+  if (hours < earliest || hours > latestHours || target.startMs !== periodStartMs(nowMs, period)) {
     const prev = [...sessions].reverse().find((w) => w.isComplete);
     if (!prev) return null;
     target = prev;
     isPrevious = true;
-    if (hours < period.minHours) hours = period.fallbackHours;
+    if (hours < earliest) hours = period.fallbackHours;
   }
   const res = analyzeTarget(sessions, target, hours, options, period);
   return res && { ...res, isPrevious, latestHours };

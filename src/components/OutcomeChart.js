@@ -115,17 +115,21 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
   const barW = Math.max(1, (plotW / (total + history)) * period.barHours * 0.62);
   const half = period.barHours / 2;
   const title = period.id === 'day' ? 'Daily' : 'Weekly';
-  const steps = Array.from({ length: total / period.stepHours - 1 }, (_, i) => (i + 1) * period.stepHours);
+  const steps = Array.from({ length: total / period.stepHours }, (_, i) => (i + 1) * period.stepHours);
   const axis =
     period.id === 'week'
       ? DAYS.map((d, i) => ({
           hour: i * 24 + 12,
           text: narrow ? d[0] : `${d} ${new Date(target.startMs + i * 86400000).getUTCDate()}`,
         }))
-      : [4, 8, 12, 16, 20].map((h) => ({ hour: h, text: narrow ? `${h}h` : `${String(h).padStart(2, '0')}:00` }));
-  const hitW = Math.min(24, x(period.stepHours) - x(0));
+      : (narrow ? [4, 8, 12, 16, 20, 24] : steps).map((h) => ({ hour: h, text: narrow ? `${h}h` : String(h) }));
   const railY = HEIGHT - 34;
-  const maxStep = isPrevious ? total : latestHours;
+  // The last dot is the close, when there is nothing left to compare
+  const maxStep = isPrevious ? total - period.stepHours : latestHours;
+  const pickHour = (e) => {
+    const h = clamp(Math.round(hourAt(point(e)[0]) / period.stepHours) * period.stepHours, period.stepHours, total);
+    if (h <= maxStep && h !== hours) onHoursChange(h);
+  };
   const line = (pts) => pts.map(([h, p]) => `${x(h).toFixed(1)},${y(p).toFixed(1)}`).join(' ');
   const band = (path, key) => line([...path.map((p) => [p.hour, p[key][1]]), ...[...path].reverse().map((p) => [p.hour, p[key][0]])]);
   const labelYs = [];
@@ -276,21 +280,34 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
               aria-disabled={off}
               aria-pressed={h === hours}
               className="wk-step"
-              onClick={() => !off && onHoursChange(h)}
               onKeyDown={(e) => {
                 if (!off && (e.key === 'Enter' || e.key === ' ')) {
                   e.preventDefault();
                   onHoursChange(h);
                 }
               }}
-              style={{ cursor: off ? 'default' : 'pointer', opacity: off ? 0.35 : 1 }}
+              style={{ opacity: off ? 0.35 : 1 }}
             >
               <title>{off ? 'Not reached yet' : label}</title>
-              <rect x={x(h) - hitW / 2} y={railY - 16} width={hitW} height={32} fill="transparent" />
-              <circle cx={x(h)} cy={railY} r={h === hours ? 8 : Math.min(5, hitW * 0.3)} fill={h === hours ? 'var(--accent)' : 'var(--bg-chart)'} stroke={h === hours ? 'var(--accent)' : 'var(--text-muted)'} strokeWidth={1.5} />
+              <circle cx={x(h)} cy={railY} r={h === hours ? 8 : Math.min(5, (x(period.stepHours) - x(0)) * 0.3)} fill={h === hours ? 'var(--accent)' : 'var(--bg-chart)'} stroke={h === hours ? 'var(--accent)' : 'var(--text-muted)'} strokeWidth={1.5} />
             </g>
           );
         })}
+        {/* One wide target: tap near a dot or slide along the row */}
+        <rect
+          x={x(0)}
+          y={railY - 17}
+          width={x(total) - x(0) + 10}
+          height={48}
+          fill="transparent"
+          className="wk-rail"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            pickHour(e);
+          }}
+          onPointerMove={(e) => e.buttons > 0 && pickHour(e)}
+        />
+        {period.id === 'day' && !narrow && <text x={x(0) - 8} y={HEIGHT - 6} textAnchor="end" className="wk-axis">Hour (UTC)</text>}
       </svg>
     </div>
   );

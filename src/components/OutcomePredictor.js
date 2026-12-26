@@ -188,7 +188,7 @@ export default function OutcomePredictor() {
   const Title = isDay ? 'Daily' : 'Weekly';
   const maxHours = analysis.isPrevious ? period.hours - period.stepHours : analysis.latestHours;
   const stepChoices = [];
-  for (let h = period.minHours; h <= maxHours; h += period.stepHours) stepChoices.push(h);
+  for (let h = period.stepHours; h <= maxHours; h += period.stepHours) stepChoices.push(h);
   const chooseHours = (h) => patch({ compareHours: h === analysis.latestHours && !analysis.isPrevious ? null : h, box: null });
   const name = SYMBOLS.find(([s]) => s === symbol)[1];
   const cards = [
@@ -238,7 +238,7 @@ export default function OutcomePredictor() {
                 highlighted={highlightedMatch}
                 editing={editing}
                 onBoxChange={(box) => patch({ box })}
-                onHoursChange={(h) => h >= period.minHours && chooseHours(h)}
+                onHoursChange={chooseHours}
               />
               <p className="wk-note">
                 The line is the usual path and the shading covers the middle {scenarios.length > 1 ? '30%' : '60%'} of those {plural}.

@@ -75,3 +75,4 @@
 .wk-scenario p { margin: 0; font-size: 0.9rem; color: var(--text-secondary); }
 .wk-scenario strong { color: var(--text-primary); }
 .wk-scenario i { display: inline-block; width: 16px; height: 4px; border-radius: 2px; margin-right: 8px; vertical-align: middle; }
+.wk-rail { cursor: pointer; touch-action: none; }
