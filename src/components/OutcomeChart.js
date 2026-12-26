@@ -36,7 +36,7 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
   const paths = useMemo(() => scenarios.map((s) => ({ ...s, path: usualPath(s.group, analysis, anchor) })), [scenarios, analysis, anchor]);
   // Targets and timing only make sense for one scenario at a time
   const only = scenarios.length === 1 ? scenarios[0] : null;
-  const levels = useMemo(() => (only ? reachLevels(only.group, analysis, only.up) : []), [only, analysis]);
+  const levels = useMemo(() => (only ? reachLevels(only.group, analysis, only.up, anchor) : []), [only, analysis, anchor]);
   const timing = useMemo(() => (only ? extremeHours(only.group, analysis, only.up) : []), [only, analysis]);
   const oneDay = useMemo(() => {
     if (!highlighted) return null;
@@ -133,6 +133,7 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
     const last = labelYs.length ? labelYs[labelYs.length - 1].y : -Infinity;
     labelYs.push({ ...l, y: Math.max(y(l.price) + 4, last + 17) });
   }
+  const levelsFrom = x(anchor === 'open' ? 0 : hours);
   const stripY = railY - 42;
   const marks = [];
   for (const q of timing.length ? [0.5, 0.25, 0.75] : []) {
@@ -169,7 +170,7 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
         <line x1={x(hours)} x2={x(hours)} y1={M.top} y2={railY} stroke="var(--accent)" strokeWidth={2} />
 
         {only && levels.length > 0 && (
-          <rect x={x(hours)} width={x(total) - x(hours)} y={Math.min(y(levels[0].price), y(levels[2].price))} height={Math.abs(y(levels[0].price) - y(levels[2].price))} className="wk-zone" />
+          <rect x={levelsFrom} width={x(total) - levelsFrom} y={Math.min(y(levels[0].price), y(levels[2].price))} height={Math.abs(y(levels[0].price) - y(levels[2].price))} className="wk-zone" />
         )}
         {paths.map((s) => (
           <g key={s.id} fill={s.color} pointerEvents="none">
@@ -196,9 +197,9 @@ export default function OutcomeChart({ analysis, previous, scenarios, anchor, hi
 
         {labelYs.map((l) => (
           <g key={l.share}>
-            <line x1={x(hours)} x2={x(total)} y1={y(l.price)} y2={y(l.price)} className="wk-target" />
+            <line x1={levelsFrom} x2={x(total)} y1={y(l.price)} y2={y(l.price)} className="wk-target" />
             <text x={narrow ? x(total) - 5 : x(total) + 8} y={narrow ? l.y - 9 : l.y} textAnchor={narrow ? 'end' : 'start'} className="wk-end">
-              <tspan className="wk-target-share">{l.share}%</tspan> {formatPrice(l.price)}
+              <tspan className="wk-target-share">{l.share}%</tspan> {formatPrice(l.price)}{l.hit ? ' hit' : ''}
             </text>
           </g>
         ))}

@@ -114,9 +114,11 @@ export default function OutcomePredictor() {
   };
 
   const changePeriod = (id) => {
+    if (id === periodId) return;
     setPeriodId(id);
     setOutcome('auto');
-    patch({ box: null, compareHours: null });
+    // Three years holds too few weeks to compare
+    patch({ box: null, compareHours: null, lookbackYears: id === 'week' ? 5 : DEFAULT_OPTIONS.lookbackYears });
   };
 
   const recordKey = analysis && [symbol, periodId, opts.sameDayType, opts.side, opts.lookbackYears, opts.matchPrice, analysis.hours].join('|');

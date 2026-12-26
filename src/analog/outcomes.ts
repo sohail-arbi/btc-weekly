@@ -161,12 +161,12 @@ export interface OutcomeAnalysis {
 }
 
 export const DEFAULT_OPTIONS: OutcomeOptions = {
-  side: 'low',
+  side: 'high',
   compareHours: null,
-  lookbackYears: 5,
+  lookbackYears: 3,
   box: null,
   matchPrice: true,
-  sameDayType: true,
+  sameDayType: false,
 };
 
 export function periodStartMs(ms: number, period: Period): number {
@@ -546,13 +546,24 @@ export function scenarioIsUp(side: Side, outcome: 'kept' | 'broke'): boolean {
   return (side === 'low') === (outcome === 'kept');
 }
 
-/** Prices that 80%, 50% and 20% of the group went on to reach after hour N */
-export function reachLevels(group: Match[], a: OutcomeAnalysis, up: boolean): { share: number; price: number }[] {
-  const moves = group.map((m) => (up ? m.maxUpPct : -m.maxDownPct));
-  return [80, 50, 20].map((share) => ({
-    share,
-    price: a.snap.now * (1 + quantile(moves, up ? 1 - share / 100 : share / 100)! / 100),
-  }));
+/** Prices that 80%, 50% and 20% of the group reached: over the whole session from the open, or after hour N from the price then */
+export function reachLevels(
+  group: Match[],
+  a: OutcomeAnalysis,
+  up: boolean,
+  anchor: 'open' | 'now'
+): { share: number; price: number; hit: boolean }[] {
+  const fromOpen = anchor === 'open';
+  const base = fromOpen ? a.target.open : a.snap.now;
+  const moves = group.map((m) => {
+    if (!fromOpen) return up ? m.maxUpPct : -m.maxDownPct;
+    const edge = up ? Math.max(...m.session.bars.map((b) => b.high)) : Math.min(...m.session.bars.map((b) => b.low));
+    return (edge / m.session.open - 1) * 100;
+  });
+  return [80, 50, 20].map((share) => {
+    const price = base * (1 + quantile(moves, up ? 1 - share / 100 : share / 100)! / 100);
+    return { share, price, hit: fromOpen && (up ? a.snap.high >= price : a.snap.low <= price) };
+  });
 }
 
 /** Hours at which each past session made its high (or low) of the time after hour N, earliest first */

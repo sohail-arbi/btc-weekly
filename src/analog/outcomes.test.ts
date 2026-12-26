@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Candle } from './types.ts';
 import { DEFAULT_OPTIONS, HOUR_MS, PERIODS, analyzeTarget, groupCandles, rateRange, runOutcomeAnalysis, periodStartMs, reachLevels, extremeHours, usualPath } from './outcomes.ts';
 
+const LOW_OPTIONS = { ...DEFAULT_OPTIONS, side: 'low' as const, sameDayType: true };
 const WEEK = PERIODS.week;
 const WEEK_MS = WEEK.hours * HOUR_MS;
 const START = Date.UTC(2025, 0, 6); // a Monday
@@ -24,7 +25,7 @@ test('weeks run Monday 00:00 to Monday 00:00 UTC', () => {
 
 test('counts kept and broken lows, and ignores later weeks', () => {
   const weeks = groupCandles(Array.from({ length: 40 }, (_, i) => makeWeek(i)).flat(), WEEK);
-  const res = analyzeTarget(weeks, weeks[20], 84, DEFAULT_OPTIONS, WEEK);
+  const res = analyzeTarget(weeks, weeks[20], 84, LOW_OPTIONS, WEEK);
   assert.ok(res);
   assert.equal(res.matches.length, 20);
   assert.equal(res.broke.length, 5);
@@ -34,10 +35,10 @@ test('counts kept and broken lows, and ignores later weeks', () => {
 test('live week uses the last finished 12h step; a new week falls back to last week', () => {
   const past = Array.from({ length: 20 }, (_, i) => makeWeek(i)).flat();
   const weeks = groupCandles([...past, ...makeWeek(20, 86)], WEEK);
-  const live = runOutcomeAnalysis(weeks, DEFAULT_OPTIONS, WEEK, START + 20 * WEEK_MS + 85.5 * HOUR_MS);
+  const live = runOutcomeAnalysis(weeks, LOW_OPTIONS, WEEK, START + 20 * WEEK_MS + 85.5 * HOUR_MS);
   assert.equal(live?.hours, 84);
   assert.equal(live?.isPrevious, false);
-  const early = runOutcomeAnalysis(weeks, DEFAULT_OPTIONS, WEEK, START + 20 * WEEK_MS + 3 * HOUR_MS);
+  const early = runOutcomeAnalysis(weeks, LOW_OPTIONS, WEEK, START + 20 * WEEK_MS + 3 * HOUR_MS);
   assert.equal(early?.isPrevious, true);
 });
 
@@ -59,7 +60,7 @@ test('daily: 15m candles, weekdays compared with weekdays only', () => {
   const days = groupCandles(candles, DAY);
   assert.equal(days.length, 70);
   assert.equal(days.filter((d) => d.isWeekend).length, 20);
-  const res = analyzeTarget(days, days[67], 8, DEFAULT_OPTIONS, DAY);
+  const res = analyzeTarget(days, days[67], 8, LOW_OPTIONS, DAY);
   assert.ok(res);
   assert.equal(res.snap.lowHour, 3);
   assert.ok(res.matches.every((m) => m.session.isWeekend === days[67].isWeekend));
@@ -68,9 +69,10 @@ test('daily: 15m candles, weekdays compared with weekdays only', () => {
 
 test('usual path starts at the current price; targets and timing come from after hour N', () => {
   const weeks = groupCandles(Array.from({ length: 40 }, (_, i) => makeWeek(i)).flat(), WEEK);
-  const res = { ...analyzeTarget(weeks, weeks[20], 84, DEFAULT_OPTIONS, WEEK)!, isPrevious: false, latestHours: 84 };
+  const res = { ...analyzeTarget(weeks, weeks[20], 84, LOW_OPTIONS, WEEK)!, isPrevious: false, latestHours: 84 };
   const path = usualPath(res.broke, res, 'now');
   assert.deepEqual([path[0].hour, path[0].mid, path[path.length - 1].hour], [84, 100, 168]);
-  assert.deepEqual(reachLevels(res.broke, res, false).map((l) => Math.round(l.price)), [90, 90, 90]);
+  assert.deepEqual(reachLevels(res.broke, res, false, 'now').map((l) => Math.round(l.price)), [90, 90, 90]);
+  assert.deepEqual(reachLevels(res.broke, res, false, 'open').map((l) => l.hit), [false, false, false]);
   assert.deepEqual(extremeHours(res.broke, res, false), [120, 120, 120, 120, 120]);
 });

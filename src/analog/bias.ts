@@ -1,6 +1,9 @@
 import type { OutcomeAnalysis, Period, Session, Side } from './outcomes.ts';
 import { DEFAULT_OPTIONS, analyzeTarget, runOutcomeAnalysis } from './outcomes.ts';
 
+/** The bias was tested with these, so changing the chart's defaults must not change it */
+const BIAS_OPTIONS = { ...DEFAULT_OPTIONS, lookbackYears: 5, sameDayType: true };
+
 /** A side only counts when it is likely in itself AND clearly different from a normal day or week */
 const MIN_RATE = 60;
 const MIN_GAP = 10;
@@ -68,7 +71,7 @@ export function combineCalls(low: LevelCall, high: LevelCall): Bias {
 
 /** Always uses the default settings, so moving the box or filters on the page cannot change the bias */
 export function liveBias(sessions: Session[], period: Period, nowMs: number): BiasRead | null {
-  const run = (side: Side) => runOutcomeAnalysis(sessions, { ...DEFAULT_OPTIONS, side }, period, nowMs);
+  const run = (side: Side) => runOutcomeAnalysis(sessions, { ...BIAS_OPTIONS, side }, period, nowMs);
   const low = run('low');
   const high = run('high');
   if (!low || !high) return null;
@@ -107,8 +110,8 @@ export function biasRecord(sessions: Session[], period: Period, nowMs: number): 
   const rows: BiasLogRow[] = [];
   const all: NonNullable<BiasLogRow['result']>[] = [];
   for (const target of targets) {
-    const low = analyzeTarget(sessions, target, hours, { ...DEFAULT_OPTIONS, side: 'low' }, period);
-    const high = analyzeTarget(sessions, target, hours, { ...DEFAULT_OPTIONS, side: 'high' }, period);
+    const low = analyzeTarget(sessions, target, hours, { ...BIAS_OPTIONS, side: 'low' }, period);
+    const high = analyzeTarget(sessions, target, hours, { ...BIAS_OPTIONS, side: 'high' }, period);
     if (!low || !high || low.total < 30) continue;
     let result: BiasLogRow['result'] = null;
     if (target.isComplete) {
