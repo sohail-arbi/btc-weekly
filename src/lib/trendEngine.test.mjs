@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { breakAt, findTrendBreak, hasCleanCandles, isStrongCandle, levelsAround, pointOfControl } from './trendEngine.js';
+import { breakAt, findCleanMove, findTrendBreak, hasCleanCandles, isStrongCandle, levelsAround, pointOfControl } from './trendEngine.js';
 
 /** Quiet, then a zigzag that falls 0.5 a candle and touches its line every 10 candles, then a break up */
 function fallingTrend() {
@@ -87,4 +87,18 @@ test('a line that price only hugs has no taps', () => {
     bars[i] = { ...bars[i], o: c + 0.5, c, h: c + 0.8, l: c - 0.3 };
   }
   assert.equal(findTrendBreak(bars, 10), null);
+});
+
+test('a clean move keeps going after the break; hanging around it is not one', () => {
+  const bars = fallingTrend().slice(0, -1); // ends on the break candle
+  const add = (list, closes) => closes.reduce((out, c) => {
+    const o = out.at(-1).c;
+    return [...out, { t: out.length, o, c, h: Math.max(o, c) + 0.3, l: Math.min(o, c) - 0.3, v: 10 }];
+  }, list);
+  const from = bars.at(-1).c;
+  const moved = add(bars, [2, 4, 5, 8, 10].map((d) => from + d));
+  assert.equal(findCleanMove(moved, 20)?.side, 'long');
+  assert.equal(findCleanMove(moved.map(flip), 20)?.side, 'short');
+  assert.equal(findCleanMove(add(bars, [0.3, -0.2, 0.4, 0, 0.3, -0.1, 0.2, 6].map((d) => from + d)), 20), null);
+  assert.equal(findCleanMove(add(bars, [4, 8, 12, 6, 3].map((d) => from + d)), 20), null);
 });

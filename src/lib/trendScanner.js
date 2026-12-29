@@ -2,7 +2,7 @@ import { getBybitCoins, splitContract } from './bybitCoins.js';
 import { DAILY_CAP, STEP_MS, fetchCandles } from './candleSources.js';
 import { VWAP_ANCHORS, calculateEMASeries, computeAnchoredVwap, getVwapAnchorTimestamps, typicalRange } from './confluenceEngine.js';
 import { RANGE_COINS } from './rangeCoins.js';
-import { MIN_LEVELS, TREND_MAX_AGE, findExtras, findTrendBreak, hasCleanCandles, isStrongCandle, levelsAround } from './trendEngine.js';
+import { MIN_LEVELS, TREND_MAX_AGE, findCleanMove, findExtras, findTrendBreak, hasCleanCandles, isStrongCandle, levelsAround } from './trendEngine.js';
 
 const WORKERS = 40;
 /** Candles judged for quality, up to the current one */
@@ -48,23 +48,10 @@ async function scanCoin(coin, now) {
   const [h1, h4] = await Promise.all(['1h', '4h'].map((tf) => fetchCandles(coin, tf, BARS, now, LEAST)));
   if (!h1 || !h4) return null;
   const setups = [];
-  for (const [tf, { bars, source }] of [['1h', h1], ['4h', h4]]) {
-    const finished = bars.filter((b) => b.t + STEP_MS[tf] <= now).length;
-    const found = findTrendBreak(bars, TREND_MAX_AGE[tf], finished);
-    const chart = found && bars.slice(Math.max(0, found.start - LEAD)).slice(-QUALITY_BARS);
-    if (found && hasCleanCandles(chart)) setups.push({ tf, bars, source, found });
-  }
+  const moves = [];
   const dayVolume = coin.volume ?? h1.bars.filter((b) => b.t >= now - 86400000).reduce((sum, b) => sum + b.v, 0);
-  if (!setups.length) return [];
-
-  const d1 = await fetchCandles(coin, '1d', DAYS, now, 2);
-  // Finished days only, like the EMA × VWAP page. A coin without 20 of them cannot be judged.
-  const normalDay = d1 && typicalRange(d1.bars.slice(0, -1).map(toEngine));
-  if (!normalDay) return [];
-  const levels = buildLevels(h4.bars, d1.bars, d1.bars.length >= (DAILY_CAP[d1.source] ?? Infinity), now);
-  return setups.flatMap(({ tf, bars, source, found }) => {
-    const stacked = levelsAround(levels, found, normalDay, bars[bars.length - 1].c);
-    if (stacked.length < MIN_LEVELS) return [];
+  /** What a card needs to draw the trendline, for both sections */
+  const card = (tf, bars, source, found) => {
     const from = Math.max(0, found.start - LEAD);
     return {
       base: coin.base,
@@ -74,26 +61,50 @@ async function scanCoin(coin, now) {
       tf,
       dayVolume,
       side: found.side,
-      stage: found.stage,
       price: bars[bars.length - 1].c,
+      taps: found.taps.map((t) => t - from),
+      strongBreak: isStrongCandle(bars[found.at], found.side),
+      brokeAt: bars[found.at].t + STEP_MS[tf],
+      startIndex: found.start - from,
+      breakIndex: found.at - from,
+      startPrice: found.startPrice,
+      slope: found.slope,
+      bars: bars.slice(from).map((b) => [b.o, b.h, b.l, b.c]),
+    };
+  };
+  for (const [tf, { bars, source }] of [['1h', h1], ['4h', h4]]) {
+    const finished = bars.filter((b) => b.t + STEP_MS[tf] <= now).length;
+    const move = findCleanMove(bars, TREND_MAX_AGE[tf], finished);
+    if (move) moves.push({ ...card(tf, bars, source, move), breakPrice: move.from });
+    const found = findTrendBreak(bars, TREND_MAX_AGE[tf], finished);
+    const chart = found && bars.slice(Math.max(0, found.start - LEAD)).slice(-QUALITY_BARS);
+    if (found && hasCleanCandles(chart)) setups.push({ tf, bars, source, found });
+  }
+  if (!setups.length) return { setups: [], moves };
+
+  const d1 = await fetchCandles(coin, '1d', DAYS, now, 2);
+  // Finished days only, like the EMA × VWAP page. A coin without 20 of them cannot be judged.
+  const normalDay = d1 && typicalRange(d1.bars.slice(0, -1).map(toEngine));
+  if (!normalDay) return { setups: [], moves };
+  const levels = buildLevels(h4.bars, d1.bars, d1.bars.length >= (DAILY_CAP[d1.source] ?? Infinity), now);
+  const stackedSetups = setups.flatMap(({ tf, bars, source, found }) => {
+    const stacked = levelsAround(levels, found, normalDay, bars[bars.length - 1].c);
+    if (stacked.length < MIN_LEVELS) return [];
+    const base = card(tf, bars, source, found);
+    return [{
+      ...base,
+      stage: found.stage,
       zone: found.zone,
       entry: found.entry,
       stop: found.stop,
       target: found.target,
       rr: found.rr,
-      taps: found.taps.map((t) => t - from),
-      strongBreak: isStrongCandle(bars[found.at], found.side),
       ...findExtras(bars, found),
       levels: stacked.map(({ name, price }) => ({ name, price })),
-      brokeAt: bars[found.at].t + STEP_MS[tf],
-      startIndex: found.start - from,
-      breakIndex: found.at - from,
-      blockIndex: found.block - from,
-      startPrice: found.startPrice,
-      slope: found.slope,
-      bars: bars.slice(from).map((b) => [b.o, b.h, b.l, b.c]),
-    };
+      blockIndex: base.breakIndex - (found.at - found.block),
+    }];
   });
+  return { setups: stackedSetups, moves };
 }
 
 export async function scanTrendBreaks() {
@@ -101,17 +112,23 @@ export async function scanTrendBreaks() {
   const coins = await allCoins(now);
   const queue = [...coins];
   const items = [];
+  const moves = [];
   const missing = [];
   const worker = async () => {
     while (queue.length) {
       const coin = queue.shift();
-      const setups = await scanCoin(coin, now);
-      if (setups) items.push(...setups);
-      else missing.push(coin.base);
+      const got = await scanCoin(coin, now);
+      if (!got) {
+        missing.push(coin.base);
+        continue;
+      }
+      items.push(...got.setups);
+      moves.push(...got.moves);
     }
   };
   await Promise.all(Array.from({ length: WORKERS }, worker));
   if (missing.length === coins.length) throw new Error('No exchange answered');
   items.sort((a, b) => b.levels.length - a.levels.length || b.brokeAt - a.brokeAt || b.dayVolume - a.dayVolume);
-  return { scannedAt: now, coins: coins.length - missing.length, missing, items };
+  moves.sort((a, b) => b.brokeAt - a.brokeAt || b.dayVolume - a.dayVolume);
+  return { scannedAt: now, coins: coins.length - missing.length, missing, items, moves };
 }

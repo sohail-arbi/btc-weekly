@@ -10,8 +10,9 @@ const W = 320;
 const H = 170;
 
 function MiniChart({ item }) {
-  const { bars, startIndex, breakIndex, blockIndex, startPrice, slope, zone, stop, target, levels, taps } = item;
-  const prices = [stop, target, ...levels.map((l) => l.price)];
+  const { bars, startIndex, breakIndex, blockIndex, startPrice, slope, zone, stop, target, levels = [], taps, breakPrice } = item;
+  // Clean moves have no order block, stop or target
+  const prices = zone ? [stop, target, ...levels.map((l) => l.price)] : [breakPrice];
   let lo = Math.min(...prices);
   let hi = Math.max(...prices);
   for (const [, h, l] of bars) {
@@ -34,11 +35,17 @@ function MiniChart({ item }) {
   // The line runs a little past the break so the cross is easy to see
   const lineEnd = Math.min(bars.length - 1, breakIndex + 4);
   return (
-    <svg className="range-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trendline broken, entry zone ${fmtPrice(zone[0])} to ${fmtPrice(zone[1])}`}>
+    <svg className="range-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={zone ? `Trendline broken, entry zone ${fmtPrice(zone[0])} to ${fmtPrice(zone[1])}` : `Trendline broken at ${fmtPrice(breakPrice)}`}>
       {levels.map((l) => <line key={l.name} x1={0} x2={W} y1={y(l.price)} y2={y(l.price)} className="tb-level" />)}
-      <line x1={mid(startIndex)} x2={W} y1={y(target)} y2={y(target)} className="tb-target" />
-      <line x1={x(blockIndex)} x2={W} y1={y(stop)} y2={y(stop)} className="tb-stop" />
-      <rect x={x(blockIndex)} y={y(zone[1])} width={W - x(blockIndex)} height={Math.max(1.5, y(zone[0]) - y(zone[1]))} className="tb-zone" />
+      {zone ? (
+        <>
+          <line x1={mid(startIndex)} x2={W} y1={y(target)} y2={y(target)} className="tb-target" />
+          <line x1={x(blockIndex)} x2={W} y1={y(stop)} y2={y(stop)} className="tb-stop" />
+          <rect x={x(blockIndex)} y={y(zone[1])} width={W - x(blockIndex)} height={Math.max(1.5, y(zone[0]) - y(zone[1]))} className="tb-zone" />
+        </>
+      ) : (
+        <line x1={mid(breakIndex)} x2={W} y1={y(breakPrice)} y2={y(breakPrice)} className="range-edge" />
+      )}
       {/* One path per colour: hundreds of cards would be slow with an element per candle */}
       <path d={candles('down')} className="range-down" />
       <path d={candles('up')} className="range-up" />
@@ -49,21 +56,50 @@ function MiniChart({ item }) {
   );
 }
 
+function CardHeader({ item }) {
+  const [, tvName] = EXCHANGES[item.source];
+  const symbol = `${item.bybit ? 'BYBIT' : tvName}:${encodeURIComponent(item.base)}USDT${item.bybit ? '.P' : ''}`;
+  return (
+    <header>
+      <div>
+        <strong>{item.base}/USDT</strong>
+        <small> {item.tf}, {fmtVolume(item.dayVolume)} a day{item.bybit ? ' on Bybit' : ''}</small>
+      </div>
+      <a href={`https://www.tradingview.com/chart/?symbol=${symbol}&interval=${item.tf === '1h' ? 60 : 240}`} target="_blank" rel="noopener noreferrer">Chart</a>
+    </header>
+  );
+}
+
+/** What every card says about the break itself */
+function breakNote(item, now) {
+  return `Broke ${fmtAgo(now - item.brokeAt)} with a ${item.strongBreak ? 'strong' : 'weak'} candle. Candles from ${EXCHANGES[item.source][0]}. Trendline tapped ${item.taps.length} times.`;
+}
+
+function MoveCard({ item, now }) {
+  const long = item.side === 'long';
+  const moved = (item.price / item.breakPrice - 1) * 100;
+  const color = long ? 'var(--bullish)' : 'var(--bearish)';
+  return (
+    <article className="scan-card">
+      <CardHeader item={item} />
+      <p style={{ color }}>{long ? 'Breakout of a falling trend' : 'Breakdown of a rising trend'}</p>
+      <MiniChart item={item} />
+      <dl className="wk-record">
+        <div><dt>Moved since the break</dt><dd style={{ color }}>{moved > 0 ? '+' : ''}{moved.toFixed(1)}%</dd></div>
+        <div><dt>Price now</dt><dd>{fmtPrice(item.price)}</dd></div>
+        <div><dt>Break candle closed at</dt><dd>{fmtPrice(item.breakPrice)}</dd></div>
+      </dl>
+      <small className="scan-foot">{breakNote(item, now)}</small>
+    </article>
+  );
+}
+
 function TrendCard({ item, now }) {
   const long = item.side === 'long';
-  const [exchange, tvName] = EXCHANGES[item.source];
-  const symbol = `${item.bybit ? 'BYBIT' : tvName}:${encodeURIComponent(item.base)}USDT${item.bybit ? '.P' : ''}`;
-  const chart = `https://www.tradingview.com/chart/?symbol=${symbol}&interval=${item.tf === '1h' ? 60 : 240}`;
   const away = Math.abs(item.price / item.entry - 1) * 100;
   return (
     <article className="scan-card">
-      <header>
-        <div>
-          <strong>{item.base}/USDT</strong>
-          <small> {item.tf}, {fmtVolume(item.dayVolume)} a day{item.bybit ? ' on Bybit' : ''}</small>
-        </div>
-        <a href={chart} target="_blank" rel="noopener noreferrer">Chart</a>
-      </header>
+      <CardHeader item={item} />
       <p>
         <span style={{ color: long ? 'var(--bullish)' : 'var(--bearish)' }}>{long ? 'Long: broke a falling trend' : 'Short: broke a rising trend'}</span>
         <br />
@@ -80,7 +116,7 @@ function TrendCard({ item, now }) {
         <div><dt>Target, trend start</dt><dd>{fmtPrice(item.target)} <small>({item.rr.toFixed(1)}R)</small></dd></div>
       </dl>
       <small className="scan-foot">
-        Broke {fmtAgo(now - item.brokeAt)} with a {item.strongBreak ? 'strong' : 'weak'} candle. Candles from {exchange}. Trendline tapped {item.taps.length} times.
+        {breakNote(item, now)}
         {item.pocHits > 0 && ` POC in the order block on ${item.pocHits} of 4 ranges.`}
         {item.fibs.length > 0 && ` Fib ${item.fibs.join(', ')} too.`}
       </small>
@@ -92,21 +128,22 @@ export default function TrendScanner() {
   const { data, error, now, load } = useScan('/api/breakouts', REFRESH_MS);
   const [filters, setFilters] = useState(DEFAULTS);
   const [query, setQuery] = useState('');
+  const [section, setSection] = useState('levels');
+  const clean = section === 'clean';
   const set = (key) => (value) => setFilters((f) => ({ ...f, [key]: value }));
 
   const items = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (data?.items ?? []).filter(
+    return ((clean ? data?.moves : data?.items) ?? []).filter(
       (i) =>
         (filters.tf === 'all' || i.tf === filters.tf) &&
         (filters.side === 'all' || i.side === filters.side) &&
-        (filters.stage === 'all' || i.stage === filters.stage) &&
-        i.levels.length >= filters.levels &&
+        (clean || ((filters.stage === 'all' || i.stage === filters.stage) && i.levels.length >= filters.levels)) &&
         i.dayVolume >= filters.volume &&
         (filters.candle === 'all' || i.strongBreak) &&
         (!q || `${i.base}usdt ${i.former ?? ''}`.toLowerCase().includes(q))
     );
-  }, [data, filters, query]);
+  }, [data, filters, query, clean]);
 
   return (
     <div className="app-shell">
@@ -116,15 +153,28 @@ export default function TrendScanner() {
           <div className="scan">
             <section className="wk-card">
               <h1 className="wk-head">Trend breaks</h1>
-              <p className="wk-sub">
-                Bybit coins, plus the ones on your list, that broke the trendline of a steep trend and have at least 2 levels stacked around the entry order block.
-                Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA. They are below the current price for longs and above it for shorts. Circles mark the taps on the trendline, at least 2 after its start. Charts with dead candles, giant wicks or gaps are left out.
-              </p>
+              <div className="wk-toggle" role="group" aria-label="Section" style={{ margin: '4px 0 12px' }}>
+                {[['levels', 'Order block + levels'], ['clean', 'Clean breakouts']].map(([id, text]) => (
+                  <button key={id} type="button" className={`analog-btn-toggle${id === section ? ' active' : ''}`} aria-pressed={id === section} onClick={() => setSection(id)}>
+                    {text}{data ? ` (${(id === 'clean' ? data.moves : data.items).length})` : ''}
+                  </button>
+                ))}
+              </div>
+              {clean ? (
+                <p className="wk-sub">
+                  Only a trendline break and a clean move away from it: price left quickly, kept going and did not hang around the break. No levels, order block or volume needed. Circles mark the taps on the trendline.
+                </p>
+              ) : (
+                <p className="wk-sub">
+                  Bybit coins, plus the ones on your list, that broke the trendline of a steep trend and have at least 2 levels stacked around the entry order block.
+                  Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA. They are below the current price for longs and above it for shorts. Circles mark the taps on the trendline, at least 2 after its start. Charts with dead candles, giant wicks or gaps are left out.
+                </p>
+              )}
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['1h', '1h'], ['4h', '4h']]} value={filters.tf} onChange={set('tf')} />
                 <Choice label="Direction" options={[['all', 'Both'], ['long', 'Long'], ['short', 'Short']]} value={filters.side} onChange={set('side')} />
-                <Choice label="Stage" options={[['all', 'All'], ['broke', 'Waiting for pullback'], ['zone', 'Reached zone']]} value={filters.stage} onChange={set('stage')} />
-                <Choice label="Levels at the order block" options={[[2, '2 or more'], [3, '3 or more']]} value={filters.levels} onChange={set('levels')} />
+                {!clean && <Choice label="Stage" options={[['all', 'All'], ['broke', 'Waiting for pullback'], ['zone', 'Reached zone']]} value={filters.stage} onChange={set('stage')} />}
+                {!clean && <Choice label="Levels at the order block" options={[[2, '2 or more'], [3, '3 or more']]} value={filters.levels} onChange={set('levels')} />}
                 <Choice label="Break candle" options={[['all', 'Any'], ['strong', 'Strong']]} value={filters.candle} onChange={set('candle')} />
                 <Choice label="Daily volume" options={[[0, 'Any'], [1e6, '$1M+'], [5e6, '$5M+'], [1e7, '$10M+']]} value={filters.volume} onChange={set('volume')} />
                 <label className="scan-choice">
@@ -150,12 +200,12 @@ export default function TrendScanner() {
             {data && (
               <>
                 <p className="wk-sub scan-count">
-                  <strong>{items.length} {items.length === 1 ? 'setup' : 'setups'}</strong>, most levels first. Scanned {data.coins} coins at{' '}
+                  <strong>{items.length} {items.length === 1 ? 'setup' : 'setups'}</strong>, {clean ? 'newest break first' : 'most levels first'}. Scanned {data.coins} coins at{' '}
                   {new Date(data.scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, updates every 3 minutes.
                 </p>
                 {items.length ? (
                   <div className="scan-grid">
-                    {items.map((i) => <TrendCard key={`${i.base}${i.tf}`} item={i} now={now} />)}
+                    {items.map((i) => (clean ? <MoveCard key={`${i.base}${i.tf}`} item={i} now={now} /> : <TrendCard key={`${i.base}${i.tf}`} item={i} now={now} />))}
                   </div>
                 ) : (
                   <div className="wk-card wk-state">
@@ -165,7 +215,11 @@ export default function TrendScanner() {
                 )}
                 <p className="wk-sub">
                   Bybit cannot be read from this server, so candles come from the exchange named on each card. Prices can differ slightly from Bybit.
-                  This finds setups, it does not rate them. Tested on 60 coins over 3 years, this rule lost money on 1h longs and did best on 4h, but it is not proven. Not financial advice.
+{' '}
+                  {clean
+                    ? 'These moves have already started. Tested on 60 coins over 3 years, joining them late was close to break-even, and lost money on 1h longs.'
+                    : 'This finds setups, it does not rate them. Tested on 60 coins over 3 years, this rule lost money on 1h longs and did best on 4h, but it is not proven.'}{' '}
+                  Not financial advice.
                 </p>
               </>
             )}

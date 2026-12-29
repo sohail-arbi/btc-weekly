@@ -238,3 +238,42 @@ export function isStrongCandle(bar, side) {
   const close = side === 'long' ? bar.c - bar.l : bar.h - bar.c;
   return Math.abs(bar.c - bar.o) >= 0.5 * range && close >= 0.7 * range;
 }
+
+const MOVE_MIN = 2; // normal candles travelled past the close of the break candle
+const MOVE_AWAY_BY = 6; // candles it may take to get one normal candle away
+const MOVE_EFFICIENCY = 0.35; // net distance as a share of all the ground covered
+const MOVE_GIVEBACK = 0.5; // share of the best move that may be lost again
+
+/** Whether price left the break at candle `i` and kept going, instead of hanging around it */
+function isCleanMove(bars, i, line) {
+  const from = bars[i].c;
+  const last = bars[bars.length - 1].c;
+  const after = bars.slice(i + 1);
+  if (!after.length || last - from < MOVE_MIN * line.candle) return false;
+  if (!after.slice(0, MOVE_AWAY_BY).some((b) => b.c >= from + line.candle)) return false;
+  const level = line.startPrice + line.slope * (i - line.start);
+  // Never back through the line, and never settled back at the break
+  if (after.some((b) => b.l < level - 0.5 * line.candle || b.c < from - line.candle)) return false;
+  let travelled = 0;
+  for (let k = i + 1; k < bars.length; k++) travelled += Math.abs(bars[k].c - bars[k - 1].c);
+  if (last - from < MOVE_EFFICIENCY * travelled) return false;
+  const best = Math.max(...after.map((b) => b.h));
+  return best - last <= MOVE_GIVEBACK * (best - from);
+}
+
+/** A trendline break within `maxAge` candles that price moved cleanly away from, or null. Needs no order block or levels. */
+export function findCleanMove(bars, maxAge, finished = bars.length) {
+  const last = bars[bars.length - 1].c;
+  for (const side of ['long', 'short']) {
+    const s = side === 'short' ? -1 : 1;
+    const flipped = side === 'short' ? bars.map(flip) : bars;
+    // Oldest first: later breaks inside the same move are only echoes of the real one
+    for (let i = Math.max(60, finished - 1 - maxAge); i < finished; i++) {
+      if (s * (last - bars[i].c) <= 0) continue;
+      const line = lineBrokenAt(flipped, i);
+      if (!line || !isCleanMove(flipped, i, line)) continue;
+      return { side, at: i, start: line.start, startPrice: s * line.startPrice, slope: s * line.slope, taps: line.taps, candle: line.candle, from: bars[i].c };
+    }
+  }
+  return null;
+}
