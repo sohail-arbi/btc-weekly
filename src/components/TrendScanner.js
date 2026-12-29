@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react';
 import { Choice, EXCHANGES, fmtAgo, fmtPrice, fmtVolume, useScan } from '@/components/scanShared';
 import SiteHeader from '@/components/SiteHeader';
 
-const DEFAULTS = { tf: 'all', side: 'all', stage: 'all', score: 1 };
+const DEFAULTS = { tf: 'all', side: 'all', stage: 'all', score: 1, volume: 0 };
+const REFRESH_MS = 180000;
 const W = 320;
 const H = 170;
 
@@ -21,6 +22,14 @@ function MiniChart({ item }) {
   const x = (i) => i * step;
   const mid = (i) => x(i) + step / 2;
   const bw = Math.max(0.8, step * 0.65);
+  const box = (cx, w, from, to) => `M${(cx - w / 2).toFixed(1)} ${from.toFixed(1)}h${w.toFixed(2)}V${Math.max(to, from + 0.8).toFixed(1)}h${(-w).toFixed(2)}z`;
+  const candles = (kind) =>
+    bars
+      .map(([o, h, l, c], i) => {
+        if ((i === breakIndex ? 'break' : c >= o ? 'up' : 'down') !== kind) return '';
+        return box(mid(i), 0.7, y(h), y(l)) + box(mid(i), bw, y(Math.max(o, c)), y(Math.min(o, c)));
+      })
+      .join('');
   // The line runs a little past the break so the cross is easy to see
   const lineEnd = Math.min(bars.length - 1, breakIndex + 4);
   return (
@@ -28,12 +37,10 @@ function MiniChart({ item }) {
       <line x1={mid(startIndex)} x2={W} y1={y(target)} y2={y(target)} className="tb-target" />
       <line x1={x(blockIndex)} x2={W} y1={y(stop)} y2={y(stop)} className="tb-stop" />
       <rect x={x(blockIndex)} y={y(zone[1])} width={W - x(blockIndex)} height={Math.max(1.5, y(zone[0]) - y(zone[1]))} className="tb-zone" />
-      {bars.map(([o, h, l, c], i) => (
-        <g key={i} className={i === breakIndex ? 'range-break' : c >= o ? 'range-up' : 'range-down'}>
-          <rect x={mid(i) - 0.35} y={y(h)} width={0.7} height={Math.max(0.7, y(l) - y(h))} />
-          <rect x={mid(i) - bw / 2} y={y(Math.max(o, c))} width={bw} height={Math.max(0.8, Math.abs(y(o) - y(c)))} />
-        </g>
-      ))}
+      {/* One path per colour: hundreds of cards would be slow with an element per candle */}
+      <path d={candles('down')} className="range-down" />
+      <path d={candles('up')} className="range-up" />
+      <path d={candles('break')} className="range-break" />
       <line x1={mid(startIndex)} y1={y(startPrice)} x2={mid(lineEnd)} y2={y(startPrice + slope * (lineEnd - startIndex))} className="tb-line" />
     </svg>
   );
@@ -51,14 +58,15 @@ function Check({ on, children }) {
 function TrendCard({ item, now }) {
   const long = item.side === 'long';
   const [exchange, tvName] = EXCHANGES[item.source];
-  const chart = `https://www.tradingview.com/chart/?symbol=${tvName}:${encodeURIComponent(item.base)}USDT&interval=${item.tf === '1h' ? 60 : 240}`;
+  const symbol = `${item.bybit ? 'BYBIT' : tvName}:${encodeURIComponent(item.base)}USDT${item.bybit ? '.P' : ''}`;
+  const chart = `https://www.tradingview.com/chart/?symbol=${symbol}&interval=${item.tf === '1h' ? 60 : 240}`;
   const away = Math.abs(item.price / item.entry - 1) * 100;
   return (
     <article className="scan-card">
       <header>
         <div>
           <strong>{item.base}/USDT</strong>
-          <small> {item.tf}, {exchange}, {fmtVolume(item.dayVolume)} a day</small>
+          <small> {item.tf}, {fmtVolume(item.dayVolume)} a day on {exchange}</small>
         </div>
         <a href={chart} target="_blank" rel="noopener noreferrer">Chart</a>
       </header>
@@ -90,7 +98,7 @@ function TrendCard({ item, now }) {
 }
 
 export default function TrendScanner() {
-  const { data, error, now, load } = useScan('/api/breakouts');
+  const { data, error, now, load } = useScan('/api/breakouts', REFRESH_MS);
   const [filters, setFilters] = useState(DEFAULTS);
   const [query, setQuery] = useState('');
   const set = (key) => (value) => setFilters((f) => ({ ...f, [key]: value }));
@@ -103,6 +111,7 @@ export default function TrendScanner() {
         (filters.side === 'all' || i.side === filters.side) &&
         (filters.stage === 'all' || i.stage === filters.stage) &&
         i.score >= filters.score &&
+        i.dayVolume >= filters.volume &&
         (!q || `${i.base}usdt ${i.former ?? ''}`.toLowerCase().includes(q))
     );
   }, [data, filters, query]);
@@ -116,13 +125,14 @@ export default function TrendScanner() {
             <section className="wk-card">
               <h1 className="wk-head">Trend breaks</h1>
               <p className="wk-sub">
-                Coins from your list that closed through the trendline of a steep trend. The gold zone is the order block: the last opposite candle before the break.
+                All Bybit coins, plus the ones on your list, that closed through the trendline of a steep trend. The gold zone is the order block: the last opposite candle before the break.
               </p>
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['1h', '1h'], ['4h', '4h']]} value={filters.tf} onChange={set('tf')} />
                 <Choice label="Direction" options={[['all', 'Both'], ['long', 'Long'], ['short', 'Short']]} value={filters.side} onChange={set('side')} />
                 <Choice label="Stage" options={[['all', 'All'], ['broke', 'Waiting for pullback'], ['zone', 'Reached zone']]} value={filters.stage} onChange={set('stage')} />
                 <Choice label="In the zone (POC, EMA 200, VWAP)" options={[[0, 'Any'], [1, '1+'], [2, '2+'], [3, 'All 3']]} value={filters.score} onChange={set('score')} />
+                <Choice label="Daily volume" options={[[0, 'Any'], [1e6, '$1M+'], [1e7, '$10M+']]} value={filters.volume} onChange={set('volume')} />
                 <label className="scan-choice">
                   <span>Search</span>
                   <input type="search" value={query} placeholder="BTC, BNB, LINK" onChange={(e) => setQuery(e.target.value)} />
@@ -138,7 +148,7 @@ export default function TrendScanner() {
                 ) : (
                   <>
                     <div className="loading-spinner" />
-                    <p>Scanning your coins on 1h and 4h...</p>
+                    <p>Scanning every Bybit coin on 1h and 4h. This can take 20 seconds...</p>
                   </>
                 )}
               </div>
@@ -147,7 +157,7 @@ export default function TrendScanner() {
               <>
                 <p className="wk-sub scan-count">
                   <strong>{items.length} of {data.items.length} setups</strong>, most levels in the zone first. Scanned {data.coins} coins at{' '}
-                  {new Date(data.scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, updates every minute.
+                  {new Date(data.scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, updates every 3 minutes.
                 </p>
                 {items.length ? (
                   <div className="scan-grid">
@@ -160,6 +170,7 @@ export default function TrendScanner() {
                   </div>
                 )}
                 <p className="wk-sub">
+                  Bybit cannot be read from this server, so candles come from the exchange named on each card. Prices can differ slightly from Bybit.
                   This finds setups, it does not rate them. Tested on 60 coins over 3 years, taking every one of these lost money on longs and was not clearly profitable on shorts. Not financial advice.
                 </p>
               </>

@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-const REFRESH_MS = 60000;
 
 /** Exchange name to show, and its TradingView prefix */
 export const EXCHANGES = {
@@ -11,6 +10,8 @@ export const EXCHANGES = {
   gate: ['Gate', 'GATE'],
   kucoin: ['KuCoin', 'KUCOIN'],
   bitget: ['Bitget', 'BITGET'],
+  gatePerp: ['Gate perp', 'GATE'],
+  bitgetPerp: ['Bitget perp', 'BITGET'],
   whitebit: ['WhiteBIT', 'WHITEBIT'],
 };
 
@@ -46,8 +47,8 @@ export function Choice({ label, options, value, onChange }) {
   );
 }
 
-/** Loads a scan and refreshes it every minute while the page is visible */
-export function useScan(url) {
+/** Loads a scan and refreshes it while the page is visible */
+export function useScan(url, refreshMs = 60000) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [now, setNow] = useState(0);
@@ -67,7 +68,7 @@ export function useScan(url) {
 
   useEffect(() => {
     const first = setTimeout(load, 0);
-    const id = setInterval(() => document.visibilityState === 'visible' && void load(), REFRESH_MS);
+    const id = setInterval(() => document.visibilityState === 'visible' && void load(), refreshMs);
     const onShow = () => document.visibilityState === 'visible' && void load();
     document.addEventListener('visibilitychange', onShow);
     return () => {
@@ -75,7 +76,7 @@ export function useScan(url) {
       clearInterval(id);
       document.removeEventListener('visibilitychange', onShow);
     };
-  }, [load]);
+  }, [load, refreshMs]);
 
   return { data, error, now, load };
 }

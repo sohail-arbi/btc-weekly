@@ -1,9 +1,10 @@
-import { STEP_MS, fetchCandles } from './candleSources.js';
+import { getBybitCoins, splitContract } from './bybitCoins.js';
+import { DAILY_CAP, STEP_MS, fetchCandles } from './candleSources.js';
 import { VWAP_ANCHORS, calculateEMASeries, computeAnchoredVwap, getVwapAnchorTimestamps } from './confluenceEngine.js';
 import { RANGE_COINS } from './rangeCoins.js';
 import { TREND_MAX_AGE, findConfluence, findTrendBreak } from './trendEngine.js';
 
-const WORKERS = 20;
+const WORKERS = 40;
 /** Enough for an EMA 200 that agrees with TradingView */
 const BARS = 700;
 const DAYS = 400;
@@ -16,7 +17,14 @@ const VWAP_NAMES = { week: 'Weekly VWAP', month: 'Monthly VWAP', quarter: 'Quart
 /** The shape the EMA × VWAP engine reads. Volume goes from dollars back to coins, which a VWAP needs. */
 const toEngine = (b) => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c, vol: (b.v * 4) / (b.o + b.h + b.l + b.c) });
 
-function buildLevels(series, now) {
+/** All Bybit coins, then the coins of the fixed list that Bybit does not have */
+async function allCoins(now) {
+  const bybit = await getBybitCoins(now);
+  const have = new Set(bybit.map((c) => splitContract(c.base).name));
+  return [...bybit.map((c) => ({ ...c, bybit: true })), ...RANGE_COINS.filter((c) => !have.has(c.base))];
+}
+
+function buildLevels(series, dailyCut, now) {
   const levels = [];
   for (const [tf, bars] of Object.entries(series)) {
     const ema = bars && calculateEMASeries(bars.map((b) => b.c), 200)?.at(-1);
@@ -26,6 +34,8 @@ function buildLevels(series, now) {
   const h4 = series['4h'].map(toEngine);
   const d1 = series['1d']?.map(toEngine);
   for (const anchor of VWAP_ANCHORS) {
+    // Without the start of the period the VWAP would be wrong
+    if (dailyCut && anchors[anchor] < Math.min(series['1d'][0].t, series['4h'][0].t)) continue;
     const price = computeAnchoredVwap(anchors[anchor], h4, d1);
     if (price) levels.push({ kind: 'vwap', name: VWAP_NAMES[anchor], price });
   }
@@ -44,15 +54,17 @@ async function scanCoin(coin, now) {
   if (!setups.length) return [];
 
   const d1 = await fetchCandles(coin, '1d', DAYS, now, 2);
+  const dailyCut = Boolean(d1) && d1.bars.length >= (DAILY_CAP[d1.source] ?? Infinity);
   const dayVolume = h1.bars.filter((b) => b.t >= now - 86400000).reduce((sum, b) => sum + b.v, 0);
   return setups.map(({ tf, bars, source, found }) => {
     // A 1h setup is checked against 1h, 4h and 1D; a 4h setup against 4h and 1D
-    const levels = buildLevels({ ...(tf === '1h' && { '1h': h1.bars }), '4h': h4.bars, '1d': d1?.bars }, now);
+    const levels = buildLevels({ ...(tf === '1h' && { '1h': h1.bars }), '4h': h4.bars, '1d': d1?.bars }, dailyCut, now);
     const { pocHits, fibs, ema, vwap, score } = findConfluence(bars, found, levels);
     const from = Math.max(0, found.start - LEAD);
     return {
       base: coin.base,
-      former: coin.former,
+      former: coin.former ?? null,
+      bybit: Boolean(coin.bybit),
       source,
       tf,
       dayVolume,
@@ -83,7 +95,8 @@ async function scanCoin(coin, now) {
 
 export async function scanTrendBreaks() {
   const now = Date.now();
-  const queue = [...RANGE_COINS];
+  const coins = await allCoins(now);
+  const queue = [...coins];
   const items = [];
   const missing = [];
   const worker = async () => {
@@ -95,7 +108,7 @@ export async function scanTrendBreaks() {
     }
   };
   await Promise.all(Array.from({ length: WORKERS }, worker));
-  if (missing.length === RANGE_COINS.length) throw new Error('No exchange answered');
+  if (missing.length === coins.length) throw new Error('No exchange answered');
   items.sort((a, b) => b.score - a.score || b.brokeAt - a.brokeAt || b.dayVolume - a.dayVolume);
-  return { scannedAt: now, coins: RANGE_COINS.length - missing.length, missing, items };
+  return { scannedAt: now, coins: coins.length - missing.length, missing, items };
 }
