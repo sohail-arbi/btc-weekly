@@ -10,7 +10,7 @@ const W = 320;
 const H = 170;
 
 function MiniChart({ item }) {
-  const { bars, startIndex, breakIndex, blockIndex, startPrice, slope, zone, stop, target, levels } = item;
+  const { bars, startIndex, breakIndex, blockIndex, startPrice, slope, zone, stop, target, levels, taps } = item;
   const prices = [stop, target, ...levels.map((l) => l.price)];
   let lo = Math.min(...prices);
   let hi = Math.max(...prices);
@@ -44,6 +44,7 @@ function MiniChart({ item }) {
       <path d={candles('up')} className="range-up" />
       <path d={candles('break')} className="range-break" />
       <line x1={mid(startIndex)} y1={y(startPrice)} x2={mid(lineEnd)} y2={y(startPrice + slope * (lineEnd - startIndex))} className="tb-line" />
+      {taps.map((t) => <circle key={t} cx={mid(t)} cy={y(startPrice + slope * (t - startIndex))} r={3.2} className="tb-tap" />)}
     </svg>
   );
 }
@@ -79,7 +80,7 @@ function TrendCard({ item, now }) {
         <div><dt>Target, trend start</dt><dd>{fmtPrice(item.target)} <small>({item.rr.toFixed(1)}R)</small></dd></div>
       </dl>
       <small className="scan-foot">
-        Broke {fmtAgo(now - item.brokeAt)} with a {item.strongBreak ? 'strong' : 'weak'} candle. Candles from {exchange}. Trendline touched {item.touches} times.
+        Broke {fmtAgo(now - item.brokeAt)} with a {item.strongBreak ? 'strong' : 'weak'} candle. Candles from {exchange}. Trendline tapped {item.taps.length} times.
         {item.pocHits > 0 && ` POC in the order block on ${item.pocHits} of 4 ranges.`}
         {item.fibs.length > 0 && ` Fib ${item.fibs.join(', ')} too.`}
       </small>
@@ -117,7 +118,7 @@ export default function TrendScanner() {
               <h1 className="wk-head">Trend breaks</h1>
               <p className="wk-sub">
                 Bybit coins, plus the ones on your list, that broke the trendline of a steep trend and have at least 2 levels stacked around the entry order block.
-                Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA. They are below the current price for longs and above it for shorts. Coins under $1M a day and charts with dead candles, giant wicks or gaps are left out.
+                Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA. They are below the current price for longs and above it for shorts. Circles mark the taps on the trendline, at least 2 after its start. Charts with dead candles, giant wicks or gaps are left out.
               </p>
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['1h', '1h'], ['4h', '4h']]} value={filters.tf} onChange={set('tf')} />
@@ -125,7 +126,7 @@ export default function TrendScanner() {
                 <Choice label="Stage" options={[['all', 'All'], ['broke', 'Waiting for pullback'], ['zone', 'Reached zone']]} value={filters.stage} onChange={set('stage')} />
                 <Choice label="Levels at the order block" options={[[2, '2 or more'], [3, '3 or more']]} value={filters.levels} onChange={set('levels')} />
                 <Choice label="Break candle" options={[['all', 'Any'], ['strong', 'Strong']]} value={filters.candle} onChange={set('candle')} />
-                <Choice label="Daily volume" options={[[0, '$1M+'], [5e6, '$5M+'], [1e7, '$10M+']]} value={filters.volume} onChange={set('volume')} />
+                <Choice label="Daily volume" options={[[0, 'Any'], [1e6, '$1M+'], [5e6, '$5M+'], [1e7, '$10M+']]} value={filters.volume} onChange={set('volume')} />
                 <label className="scan-choice">
                   <span>Search</span>
                   <input type="search" value={query} placeholder="BTC, BNB, LINK" onChange={(e) => setQuery(e.target.value)} />
@@ -149,7 +150,7 @@ export default function TrendScanner() {
             {data && (
               <>
                 <p className="wk-sub scan-count">
-                  <strong>{items.length} {items.length === 1 ? 'setup' : 'setups'}</strong>, most levels first. Scanned the {data.coins} of {data.total} coins with enough volume at{' '}
+                  <strong>{items.length} {items.length === 1 ? 'setup' : 'setups'}</strong>, most levels first. Scanned {data.coins} coins at{' '}
                   {new Date(data.scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, updates every 3 minutes.
                 </p>
                 {items.length ? (

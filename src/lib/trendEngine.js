@@ -5,12 +5,12 @@
  */
 import { DEFAULT_PRICE_LIMIT } from './closeness.js';
 
-export const TREND_LENGTHS = [120, 80, 50];
+export const TREND_LENGTHS = [200, 160, 120, 100, 80, 65, 50, 40];
 /** A break is listed for this many candles */
 export const TREND_MAX_AGE = { '1h': 48, '4h': 30 };
 
 const MIN_LENGTH = 15;
-const MIN_TOUCHES = 3; // counting the swing the trend starts from
+const MIN_TAPS = 2; // after the swing the trend starts from
 const MIN_MOVE = 6; // trend height, in normal candles
 const MIN_SLOPE = 0.08; // trendline slope per candle, in normal candles
 const TOUCH = 0.35; // a swing this close to the line touches it
@@ -54,16 +54,18 @@ function lineBrokenAt(bars, i) {
     for (let k = a + 1; k < i && clean; k++) clean = bars[k].c <= at(k) + 0.05 * candle;
     if (!clean) continue;
 
-    let touches = 1;
-    let lastTouch = a;
+    // A tap only counts when price left the line and came back, not when it hugs the start or the last tap
+    const taps = [];
+    const spacing = Math.max(5, 0.1 * (i - a));
     for (const k of swings) {
-      if (k - lastTouch >= 4 && at(k) - bars[k].h <= TOUCH * candle) {
-        touches++;
-        lastTouch = k;
-      }
+      const before = taps.length ? taps[taps.length - 1] : a;
+      if (k - before < spacing || at(k) - bars[k].h > TOUCH * candle) continue;
+      let left = false;
+      for (let m = before + 1; m < k && !left; m++) left = at(m) - bars[m].h >= candle;
+      if (left) taps.push(k);
     }
-    if (touches < MIN_TOUCHES) continue;
-    return { start: a, slope, startPrice: bars[a].h, touches, lastTouch, candle };
+    if (taps.length < MIN_TAPS) continue;
+    return { start: a, slope, startPrice: bars[a].h, taps, lastTouch: taps[taps.length - 1], candle };
   }
   return null;
 }
@@ -121,7 +123,7 @@ export function breakAt(bars, i, side, flipped = side === 'short' ? bars.map(fli
     start: line.start,
     startPrice: s * line.startPrice,
     slope: s * line.slope,
-    touches: line.touches,
+    taps: line.taps,
     candle: line.candle,
     block: plan.block,
     zone: edges,

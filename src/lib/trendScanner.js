@@ -5,8 +5,6 @@ import { RANGE_COINS } from './rangeCoins.js';
 import { MIN_LEVELS, TREND_MAX_AGE, findExtras, findTrendBreak, hasCleanCandles, isStrongCandle, levelsAround } from './trendEngine.js';
 
 const WORKERS = 40;
-/** Dollars a day a coin has to trade on Bybit, or on its own exchange when Bybit does not have it */
-const MIN_VOLUME = 1e6;
 /** Candles judged for quality, up to the current one */
 const QUALITY_BARS = 100;
 /** Enough for an EMA 200 that agrees with TradingView */
@@ -20,15 +18,11 @@ const VWAP_NAMES = { week: 'Weekly VWAP', month: 'Monthly VWAP', quarter: 'Quart
 /** The shape the EMA × VWAP engine reads. Volume goes from dollars back to coins, which a VWAP needs. */
 const toEngine = (b) => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c, vol: (b.v * 4) / (b.o + b.h + b.l + b.c) });
 
-/** Every Bybit coin with enough volume, then the coins of the fixed list that Bybit does not have */
+/** Every Bybit coin, then the coins of the fixed list that Bybit does not have */
 async function allCoins(now) {
   const bybit = await getBybitCoins(now);
   const have = new Set(bybit.map((c) => splitContract(c.base).name));
-  const others = RANGE_COINS.filter((c) => !have.has(c.base));
-  return {
-    total: bybit.length + others.length,
-    coins: [...bybit.filter((c) => c.volume >= MIN_VOLUME).map((c) => ({ ...c, bybit: true })), ...others],
-  };
+  return [...bybit.map((c) => ({ ...c, bybit: true })), ...RANGE_COINS.filter((c) => !have.has(c.base))];
 }
 
 /** The six levels that count: the 4h and 1D EMA 200 and the weekly to yearly VWAPs */
@@ -61,7 +55,7 @@ async function scanCoin(coin, now) {
     if (found && hasCleanCandles(chart)) setups.push({ tf, bars, source, found });
   }
   const dayVolume = coin.volume ?? h1.bars.filter((b) => b.t >= now - 86400000).reduce((sum, b) => sum + b.v, 0);
-  if (!setups.length || dayVolume < MIN_VOLUME) return [];
+  if (!setups.length) return [];
 
   const d1 = await fetchCandles(coin, '1d', DAYS, now, 2);
   // Finished days only, like the EMA × VWAP page. A coin without 20 of them cannot be judged.
@@ -87,7 +81,7 @@ async function scanCoin(coin, now) {
       stop: found.stop,
       target: found.target,
       rr: found.rr,
-      touches: found.touches,
+      taps: found.taps.map((t) => t - from),
       strongBreak: isStrongCandle(bars[found.at], found.side),
       ...findExtras(bars, found),
       levels: stacked.map(({ name, price }) => ({ name, price })),
@@ -104,7 +98,7 @@ async function scanCoin(coin, now) {
 
 export async function scanTrendBreaks() {
   const now = Date.now();
-  const { coins, total } = await allCoins(now);
+  const coins = await allCoins(now);
   const queue = [...coins];
   const items = [];
   const missing = [];
@@ -119,5 +113,5 @@ export async function scanTrendBreaks() {
   await Promise.all(Array.from({ length: WORKERS }, worker));
   if (missing.length === coins.length) throw new Error('No exchange answered');
   items.sort((a, b) => b.levels.length - a.levels.length || b.brokeAt - a.brokeAt || b.dayVolume - a.dayVolume);
-  return { scannedAt: now, coins: coins.length - missing.length, total, missing, items };
+  return { scannedAt: now, coins: coins.length - missing.length, missing, items };
 }

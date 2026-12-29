@@ -20,7 +20,7 @@ test('finds the break of a falling trend and plans entry, stop and target', () =
   const bars = fallingTrend();
   const f = findTrendBreak(bars, 10);
   assert.equal(f.side, 'long');
-  assert.ok(f.touches >= 3);
+  assert.ok(f.taps.length >= 2);
   assert.ok(f.stop < f.zone[0] && f.entry === f.zone[1] && f.entry < f.target);
   assert.equal(f.target, Math.max(...bars.slice(70).map((b) => b.h)));
   assert.equal(f.stage, 'broke');
@@ -77,4 +77,14 @@ test('a strong break candle is mostly body and closes near its end', () => {
   assert.equal(isStrongCandle({ o: 1, c: 9, h: 10, l: 0 }, 'long'), true);
   assert.equal(isStrongCandle({ o: 1, c: 9, h: 10, l: 0 }, 'short'), false);
   assert.equal(isStrongCandle({ o: 8, c: 9, h: 10, l: 0 }, 'long'), false);
+});
+
+test('a line that price only hugs has no taps', () => {
+  const bars = fallingTrend();
+  const start = 80;
+  for (let i = start + 1; i <= start + 44; i++) {
+    const c = 100 - (i - start + 1) * 0.5;
+    bars[i] = { ...bars[i], o: c + 0.5, c, h: c + 0.8, l: c - 0.3 };
+  }
+  assert.equal(findTrendBreak(bars, 10), null);
 });

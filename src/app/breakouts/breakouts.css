@@ -4,3 +4,4 @@
 .tb-target { stroke: var(--bullish); stroke-width: 1; stroke-dasharray: 4 3; }
 .tb-level { stroke: #7fb0cc; stroke-width: 1.3; }
 .tb-level-row dt { color: #9cc3da; }
+.tb-tap { fill: none; stroke: var(--gold); stroke-width: 1.6; }
