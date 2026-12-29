@@ -7,7 +7,7 @@ import { MIN_LEVELS, TREND_MAX_AGE, findExtras, findTrendBreak, levelsAround } f
 const WORKERS = 40;
 /** Enough for an EMA 200 that agrees with TradingView */
 const BARS = 700;
-const DAYS = 400;
+const DAYS = 700;
 const LEAST = 130;
 /** Candles shown before the trend starts on the small chart */
 const LEAD = 6;
@@ -23,11 +23,13 @@ async function allCoins(now) {
   return [...bybit.map((c) => ({ ...c, bybit: true })), ...RANGE_COINS.filter((c) => !have.has(c.base))];
 }
 
-/** The five levels that count: the 4h EMA 200 and the weekly to yearly VWAPs */
+/** The six levels that count: the 4h and 1D EMA 200 and the weekly to yearly VWAPs */
 function buildLevels(h4, d1, dailyCut, now) {
   const levels = [];
-  const ema = calculateEMASeries(h4.map((b) => b.c), 200)?.at(-1);
-  if (ema) levels.push({ name: '4h EMA 200', price: ema });
+  for (const [name, bars] of [['4h EMA 200', h4], ['1D EMA 200', d1]]) {
+    const price = calculateEMASeries(bars.map((b) => b.c), 200)?.at(-1);
+    if (price) levels.push({ name, price });
+  }
   const anchors = getVwapAnchorTimestamps(now);
   const candles4h = h4.map(toEngine);
   const candles1d = d1.map(toEngine);
