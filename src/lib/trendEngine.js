@@ -184,13 +184,16 @@ export const MIN_LEVELS = 2;
 
 /**
  * The levels stacked around the order block: inside it, or within a quarter of a normal day of it
- * ("Very close" on the EMA × VWAP page). `levels` are { name, price, from }, where `from` is when a VWAP starts.
+ * ("Very close" on the EMA × VWAP page). They must also be on the right side of the current price:
+ * below it for a long, where they support, and above it for a short, where they resist.
+ * `levels` are { name, price, from }, where `from` is when a VWAP starts.
  */
-export function levelsAround(levels, found, normalDay) {
+export function levelsAround(levels, found, normalDay, price) {
   const room = DEFAULT_PRICE_LIMIT * normalDay;
   // Early in a month or year several VWAPs start on the same day and are one and the same line
   const seen = new Set();
   return levels
+    .filter((l) => (found.side === 'long' ? l.price < price : l.price > price))
     .filter((l) => l.price >= found.zone[0] - room && l.price <= found.zone[1] + room)
     .filter((l) => {
       if (l.from === undefined) return true;

@@ -116,7 +116,7 @@ export default function TrendScanner() {
               <h1 className="wk-head">Trend breaks</h1>
               <p className="wk-sub">
                 Bybit coins, plus the ones on your list, that broke the trendline of a steep trend and have at least 2 levels stacked around the entry order block.
-                Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA.
+                Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA. They are below the current price for longs and above it for shorts.
               </p>
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['1h', '1h'], ['4h', '4h']]} value={filters.tf} onChange={set('tf')} />

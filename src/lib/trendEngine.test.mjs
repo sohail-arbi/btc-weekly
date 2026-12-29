@@ -48,7 +48,7 @@ test('point of control is the price with the most volume', () => {
 });
 
 test('levels count when they are in or very close to the order block, and the same VWAP counts once', () => {
-  const found = { zone: [103, 105] };
+  const found = { side: 'long', zone: [103, 105] };
   const levels = [
     { name: '4h EMA 200', price: 101 }, // 2 below, a quarter of a day is 2.5
     { name: 'W', price: 104, from: 1 },
@@ -56,5 +56,9 @@ test('levels count when they are in or very close to the order block, and the sa
     { name: 'Q', price: 107.4, from: 2 },
     { name: 'Y', price: 108, from: 3 },
   ];
-  assert.deepEqual(levelsAround(levels, found, 10).map((l) => l.name), ['4h EMA 200', 'W', 'Q']);
+  const names = (side, price) => levelsAround(levels, { ...found, side }, 10, price).map((l) => l.name);
+  assert.deepEqual(names('long', 110), ['4h EMA 200', 'W', 'Q']);
+  // Only support below the current price for a long, only resistance above it for a short
+  assert.deepEqual(names('long', 106), ['4h EMA 200', 'W']);
+  assert.deepEqual(names('short', 106), ['Q']);
 });

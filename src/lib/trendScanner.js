@@ -60,7 +60,7 @@ async function scanCoin(coin, now) {
   const levels = buildLevels(h4.bars, d1.bars, d1.bars.length >= (DAILY_CAP[d1.source] ?? Infinity), now);
   const dayVolume = h1.bars.filter((b) => b.t >= now - 86400000).reduce((sum, b) => sum + b.v, 0);
   return setups.flatMap(({ tf, bars, source, found }) => {
-    const stacked = levelsAround(levels, found, normalDay);
+    const stacked = levelsAround(levels, found, normalDay, bars[bars.length - 1].c);
     if (stacked.length < MIN_LEVELS) return [];
     const from = Math.max(0, found.start - LEAD);
     return {
