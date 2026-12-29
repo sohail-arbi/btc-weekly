@@ -7,3 +7,7 @@
 .tb-checks li.on { color: var(--text-primary); }
 .tb-checks li span:first-child { width: 1em; flex: none; }
 .tb-checks li.on span:first-child { color: var(--bullish); }
+.tb-levels { fill: #7fb0cc; fill-opacity: 0.32; stroke: #7fb0cc; stroke-width: 0.6; }
+.tb-level-row dt { color: #9cc3da; }
+.tb-level-row dt b { color: var(--gold); }
+.tb-level-row dd { white-space: nowrap; }

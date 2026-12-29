@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { breakAt, findConfluence, findTrendBreak, pointOfControl } from './trendEngine.js';
+import { breakAt, findConfluence, findLevelZones, findTrendBreak, pointOfControl, zoneAtEntry } from './trendEngine.js';
 
 /** Quiet, then a zigzag that falls 0.5 a candle and touches its line every 10 candles, then a break up */
 function fallingTrend() {
@@ -49,4 +49,15 @@ test('point of control and levels are matched against the zone', () => {
   const f = findTrendBreak(bars, 10);
   const c = findConfluence(bars, f, [{ kind: 'ema', name: 'in', price: f.entry }, { kind: 'vwap', name: 'out', price: f.target }]);
   assert.deepEqual([c.ema, c.vwap], [['in'], []]);
+});
+
+test('two or more levels close together make a zone, and the same VWAP counts once', () => {
+  const vwap = (name, price, from) => ({ kind: 'vwap', name, price, from });
+  const ema = (name, price) => ({ kind: 'ema', name, price });
+  const zones = findLevelZones([ema('4h', 100), vwap('W', 101, 1), vwap('M', 102, 2), ema('1D', 120), vwap('Q', 150, 3), vwap('Y', 150, 3)], 10);
+  assert.deepEqual(zones, [{ low: 100, high: 102, names: ['4h', 'W', 'M'] }]);
+  assert.deepEqual(findLevelZones([ema('4h', 100), ema('1D', 101)], null), []);
+  const found = { zone: [103, 105], candle: 4 };
+  assert.equal(zoneAtEntry(zones[0], found), true);
+  assert.equal(zoneAtEntry({ low: 90, high: 101 }, found), false);
 });

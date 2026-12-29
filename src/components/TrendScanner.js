@@ -4,13 +4,13 @@ import { useMemo, useState } from 'react';
 import { Choice, EXCHANGES, fmtAgo, fmtPrice, fmtVolume, useScan } from '@/components/scanShared';
 import SiteHeader from '@/components/SiteHeader';
 
-const DEFAULTS = { tf: 'all', side: 'all', stage: 'all', score: 1, volume: 0 };
+const DEFAULTS = { tf: 'all', side: 'all', stage: 'all', levels: 'all', score: 0, volume: 0 };
 const REFRESH_MS = 180000;
 const W = 320;
 const H = 170;
 
 function MiniChart({ item }) {
-  const { bars, startIndex, breakIndex, blockIndex, startPrice, slope, zone, stop, target } = item;
+  const { bars, startIndex, breakIndex, blockIndex, startPrice, slope, zone, stop, target, levelZones } = item;
   let lo = Math.min(stop, target);
   let hi = Math.max(stop, target);
   for (const [, h, l] of bars) {
@@ -34,6 +34,10 @@ function MiniChart({ item }) {
   const lineEnd = Math.min(bars.length - 1, breakIndex + 4);
   return (
     <svg className="range-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trendline broken, entry zone ${fmtPrice(zone[0])} to ${fmtPrice(zone[1])}`}>
+      {levelZones.map((z) => {
+        const top = y(Math.min(z.high, hi));
+        return <rect key={z.low} x={0} y={top} width={W} height={Math.max(2.5, y(Math.max(z.low, lo)) - top)} className="tb-levels" />;
+      })}
       <line x1={mid(startIndex)} x2={W} y1={y(target)} y2={y(target)} className="tb-target" />
       <line x1={x(blockIndex)} x2={W} y1={y(stop)} y2={y(stop)} className="tb-stop" />
       <rect x={x(blockIndex)} y={y(zone[1])} width={W - x(blockIndex)} height={Math.max(1.5, y(zone[0]) - y(zone[1]))} className="tb-zone" />
@@ -81,13 +85,19 @@ function TrendCard({ item, now }) {
       <dl className="wk-record">
         <div><dt>Price now</dt><dd>{fmtPrice(item.price)}</dd></div>
         <div><dt>Order block</dt><dd>{fmtPrice(item.zone[0])} – {fmtPrice(item.zone[1])}</dd></div>
+        {item.levelZones.map((z) => (
+          <div key={z.low} className="tb-level-row">
+            <dt>{z.names.join(' + ')}{z.atEntry && <b> at your entry</b>}</dt>
+            <dd>{fmtPrice(z.low)} – {fmtPrice(z.high)}</dd>
+          </div>
+        ))}
         <div><dt>Stop, past last {long ? 'low' : 'high'}</dt><dd>{fmtPrice(item.stop)} <small>({(Math.abs(item.stop / item.entry - 1) * 100).toFixed(1)}%)</small></dd></div>
         <div><dt>Target, trend start</dt><dd>{fmtPrice(item.target)} <small>({item.rr.toFixed(1)}R)</small></dd></div>
       </dl>
       <ul className="tb-checks" style={{ marginTop: 10 }}>
-        <Check on={item.pocHits >= 2}>POC in the zone on {item.pocHits} of 4 ranges</Check>
-        <Check on={item.ema.length > 0}>{item.ema.length ? item.ema.join(', ') : 'No EMA 200 in the zone'}</Check>
-        <Check on={item.vwap.length > 0}>{item.vwap.length ? item.vwap.join(', ') : 'No VWAP in the zone'}</Check>
+        <Check on={item.pocHits >= 2}>POC in the order block on {item.pocHits} of 4 ranges</Check>
+        <Check on={item.ema.length > 0}>{item.ema.length ? item.ema.join(', ') : 'No EMA 200 in the order block'}</Check>
+        <Check on={item.vwap.length > 0}>{item.vwap.length ? item.vwap.join(', ') : 'No VWAP in the order block'}</Check>
       </ul>
       <small className="scan-foot">
         Broke {fmtAgo(now - item.brokeAt)}. Trendline touched {item.touches} times.
@@ -110,6 +120,7 @@ export default function TrendScanner() {
         (filters.tf === 'all' || i.tf === filters.tf) &&
         (filters.side === 'all' || i.side === filters.side) &&
         (filters.stage === 'all' || i.stage === filters.stage) &&
+        (filters.levels === 'all' || (filters.levels === 'entry' ? i.levelZones.some((z) => z.atEntry) : i.levelZones.length > 0)) &&
         i.score >= filters.score &&
         i.dayVolume >= filters.volume &&
         (!q || `${i.base}usdt ${i.former ?? ''}`.toLowerCase().includes(q))
@@ -125,13 +136,14 @@ export default function TrendScanner() {
             <section className="wk-card">
               <h1 className="wk-head">Trend breaks</h1>
               <p className="wk-sub">
-                All Bybit coins, plus the ones on your list, that closed through the trendline of a steep trend. The gold zone is the order block: the last opposite candle before the break.
+                All Bybit coins, plus the ones on your list, that closed through the trendline of a steep trend. Gold is the order block, the last opposite candle before the break. Blue is an EMA × VWAP zone, where at least two of the 4h and 1D EMA 200 and the weekly to yearly VWAPs sit together.
               </p>
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['1h', '1h'], ['4h', '4h']]} value={filters.tf} onChange={set('tf')} />
                 <Choice label="Direction" options={[['all', 'Both'], ['long', 'Long'], ['short', 'Short']]} value={filters.side} onChange={set('side')} />
                 <Choice label="Stage" options={[['all', 'All'], ['broke', 'Waiting for pullback'], ['zone', 'Reached zone']]} value={filters.stage} onChange={set('stage')} />
-                <Choice label="In the zone (POC, EMA 200, VWAP)" options={[[0, 'Any'], [1, '1+'], [2, '2+'], [3, 'All 3']]} value={filters.score} onChange={set('score')} />
+                <Choice label="EMA × VWAP zone" options={[['all', 'Any'], ['chart', 'On the chart'], ['entry', 'At the entry']]} value={filters.levels} onChange={set('levels')} />
+                <Choice label="In the order block (POC, EMA 200, VWAP)" options={[[0, 'Any'], [1, '1+'], [2, '2+'], [3, 'All 3']]} value={filters.score} onChange={set('score')} />
                 <Choice label="Daily volume" options={[[0, 'Any'], [1e6, '$1M+'], [1e7, '$10M+']]} value={filters.volume} onChange={set('volume')} />
                 <label className="scan-choice">
                   <span>Search</span>
@@ -156,7 +168,7 @@ export default function TrendScanner() {
             {data && (
               <>
                 <p className="wk-sub scan-count">
-                  <strong>{items.length} of {data.items.length} setups</strong>, most levels in the zone first. Scanned {data.coins} coins at{' '}
+                  <strong>{items.length} of {data.items.length} setups</strong>, EMA × VWAP zones at the entry first. Scanned {data.coins} coins at{' '}
                   {new Date(data.scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, updates every 3 minutes.
                 </p>
                 {items.length ? (

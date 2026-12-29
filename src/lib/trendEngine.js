@@ -3,6 +3,8 @@
  * Bars are finished candles, oldest first: { t, o, h, l, c, v }.
  * Everything is written for a falling trend broken upwards; the other side is the same with prices negated.
  */
+import { DEFAULT_BAND_LIMIT } from './closeness.js';
+
 export const TREND_LENGTHS = [120, 80, 50];
 /** A break is listed for this many candles */
 export const TREND_MAX_AGE = { '1h': 48, '4h': 30 };
@@ -190,4 +192,40 @@ export function findConfluence(bars, found, levels) {
     // Fibs are shown but not counted: in testing about 9 in 10 zones had one.
     score: Number(pocHits >= 2) + Number(ema.length > 0) + Number(vwap.length > 0),
   };
+}
+
+/**
+ * Zones where two or more levels sit together, using the EMA × VWAP page's limit:
+ * at most `maxGap` normal days from the lowest to the highest. Biggest groups are taken first.
+ */
+export function findLevelZones(levels, normalDay, maxGap = DEFAULT_BAND_LIMIT) {
+  if (!(normalDay > 0)) return [];
+  // Early in a month or year several VWAPs start on the same day and are one and the same line
+  const seen = new Set();
+  let left = levels
+    .filter((l) => {
+      if (l.kind !== 'vwap') return true;
+      if (seen.has(l.from)) return false;
+      seen.add(l.from);
+      return true;
+    })
+    .sort((a, b) => a.price - b.price);
+  const zones = [];
+  for (;;) {
+    let best = null;
+    for (let i = 0; i < left.length; i++) {
+      const group = left.slice(i).filter((l) => l.price - left[i].price <= maxGap * normalDay);
+      const width = group[group.length - 1].price - group[0].price;
+      if (group.length >= 2 && (!best || group.length > best.group.length || (group.length === best.group.length && width < best.width))) best = { group, width };
+    }
+    if (!best) return zones;
+    zones.push({ low: best.group[0].price, high: best.group[best.group.length - 1].price, names: best.group.map((l) => l.name) });
+    left = left.filter((l) => !best.group.includes(l));
+  }
+}
+
+/** Whether a level zone reaches the entry zone */
+export function zoneAtEntry(zone, found) {
+  const room = 0.25 * found.candle;
+  return zone.high >= found.zone[0] - room && zone.low <= found.zone[1] + room;
 }
