@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { breakAt, findConfluence, findLevelZones, findTrendBreak, pointOfControl, zoneAtEntry } from './trendEngine.js';
+import { breakAt, findTrendBreak, levelsAround, pointOfControl } from './trendEngine.js';
 
 /** Quiet, then a zigzag that falls 0.5 a candle and touches its line every 10 candles, then a break up */
 function fallingTrend() {
@@ -43,21 +43,18 @@ test('a setup reaches the zone on a pullback and ends at its stop', () => {
   assert.equal(findTrendBreak([...bars, next(f.stop - 1)], 10), null);
 });
 
-test('point of control and levels are matched against the zone', () => {
+test('point of control is the price with the most volume', () => {
   assert.ok(Math.abs(pointOfControl([{ h: 10, l: 0, v: 1 }, { h: 5.1, l: 4.9, v: 100 }]) - 5) < 0.15);
-  const bars = fallingTrend();
-  const f = findTrendBreak(bars, 10);
-  const c = findConfluence(bars, f, [{ kind: 'ema', name: 'in', price: f.entry }, { kind: 'vwap', name: 'out', price: f.target }]);
-  assert.deepEqual([c.ema, c.vwap], [['in'], []]);
 });
 
-test('two or more levels close together make a zone, and the same VWAP counts once', () => {
-  const vwap = (name, price, from) => ({ kind: 'vwap', name, price, from });
-  const ema = (name, price) => ({ kind: 'ema', name, price });
-  const zones = findLevelZones([ema('4h', 100), vwap('W', 101, 1), vwap('M', 102, 2), ema('1D', 120), vwap('Q', 150, 3), vwap('Y', 150, 3)], 10);
-  assert.deepEqual(zones, [{ low: 100, high: 102, names: ['4h', 'W', 'M'] }]);
-  assert.deepEqual(findLevelZones([ema('4h', 100), ema('1D', 101)], null), []);
-  const found = { zone: [103, 105], candle: 4 };
-  assert.equal(zoneAtEntry(zones[0], found), true);
-  assert.equal(zoneAtEntry({ low: 90, high: 101 }, found), false);
+test('levels count when they are in or very close to the order block, and the same VWAP counts once', () => {
+  const found = { zone: [103, 105] };
+  const levels = [
+    { name: '4h EMA 200', price: 101 }, // 2 below, a quarter of a day is 2.5
+    { name: 'W', price: 104, from: 1 },
+    { name: 'M', price: 104, from: 1 },
+    { name: 'Q', price: 107.4, from: 2 },
+    { name: 'Y', price: 108, from: 3 },
+  ];
+  assert.deepEqual(levelsAround(levels, found, 10).map((l) => l.name), ['4h EMA 200', 'W', 'Q']);
 });

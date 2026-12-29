@@ -3,7 +3,7 @@
  * Bars are finished candles, oldest first: { t, o, h, l, c, v }.
  * Everything is written for a falling trend broken upwards; the other side is the same with prices negated.
  */
-import { DEFAULT_BAND_LIMIT } from './closeness.js';
+import { DEFAULT_PRICE_LIMIT } from './closeness.js';
 
 export const TREND_LENGTHS = [120, 80, 50];
 /** A break is listed for this many candles */
@@ -166,66 +166,36 @@ export function pointOfControl(bars, rows = 120) {
   return lo + (volume.indexOf(Math.max(...volume)) + 0.5) * size;
 }
 
-/**
- * What lines up with the entry zone.
- * `levels` are EMA 200s and VWAPs: { kind: 'ema' | 'vwap', name, price }.
- * The POC is tried over four stretches of history, as the start point is a matter of taste.
- */
-export function findConfluence(bars, found, levels) {
+/** How often the POC and fibs line up with the order block. The POC is tried over four stretches, as the start point is a matter of taste. */
+export function findExtras(bars, found) {
   const room = 0.25 * found.candle;
   const near = (p) => p !== null && p >= found.zone[0] - room && p <= found.zone[1] + room;
   const end = found.at + 1;
   const length = end - found.start;
   const pocs = [1, 1.5, 2, 3].map((m) => pointOfControl(bars.slice(Math.max(0, end - Math.round(length * m)), end)));
-  const pocHits = pocs.filter(near).length;
-  const fibs = FIBS.filter((f) => near(found.peak - f * (found.peak - found.lastSwing)));
-  const hits = levels.filter((l) => near(l.price));
-  const ema = hits.filter((l) => l.kind === 'ema').map((l) => l.name);
-  const vwap = hits.filter((l) => l.kind === 'vwap').map((l) => l.name);
   return {
-    pocHits,
-    poc: pocs[0],
-    fibs,
-    ema,
-    vwap,
-    // The POC needs two of four stretches, so one lucky start point is not enough.
-    // Fibs are shown but not counted: in testing about 9 in 10 zones had one.
-    score: Number(pocHits >= 2) + Number(ema.length > 0) + Number(vwap.length > 0),
+    pocHits: pocs.filter(near).length,
+    fibs: FIBS.filter((f) => near(found.peak - f * (found.peak - found.lastSwing))),
   };
 }
 
+/** A setup is only shown with this many levels around its order block */
+export const MIN_LEVELS = 2;
+
 /**
- * Zones where two or more levels sit together, using the EMA × VWAP page's limit:
- * at most `maxGap` normal days from the lowest to the highest. Biggest groups are taken first.
+ * The levels stacked around the order block: inside it, or within a quarter of a normal day of it
+ * ("Very close" on the EMA × VWAP page). `levels` are { name, price, from }, where `from` is when a VWAP starts.
  */
-export function findLevelZones(levels, normalDay, maxGap = DEFAULT_BAND_LIMIT) {
-  if (!(normalDay > 0)) return [];
+export function levelsAround(levels, found, normalDay) {
+  const room = DEFAULT_PRICE_LIMIT * normalDay;
   // Early in a month or year several VWAPs start on the same day and are one and the same line
   const seen = new Set();
-  let left = levels
+  return levels
+    .filter((l) => l.price >= found.zone[0] - room && l.price <= found.zone[1] + room)
     .filter((l) => {
-      if (l.kind !== 'vwap') return true;
+      if (l.from === undefined) return true;
       if (seen.has(l.from)) return false;
       seen.add(l.from);
       return true;
-    })
-    .sort((a, b) => a.price - b.price);
-  const zones = [];
-  for (;;) {
-    let best = null;
-    for (let i = 0; i < left.length; i++) {
-      const group = left.slice(i).filter((l) => l.price - left[i].price <= maxGap * normalDay);
-      const width = group[group.length - 1].price - group[0].price;
-      if (group.length >= 2 && (!best || group.length > best.group.length || (group.length === best.group.length && width < best.width))) best = { group, width };
-    }
-    if (!best) return zones;
-    zones.push({ low: best.group[0].price, high: best.group[best.group.length - 1].price, names: best.group.map((l) => l.name) });
-    left = left.filter((l) => !best.group.includes(l));
-  }
-}
-
-/** Whether a level zone reaches the entry zone */
-export function zoneAtEntry(zone, found) {
-  const room = 0.25 * found.candle;
-  return zone.high >= found.zone[0] - room && zone.low <= found.zone[1] + room;
+    });
 }
