@@ -1,0 +1,9 @@
+.tb-line { stroke: var(--text-primary); stroke-width: 1.4; }
+.tb-zone { fill: var(--gold); fill-opacity: 0.25; stroke: var(--gold); stroke-width: 0.8; }
+.tb-stop { stroke: var(--bearish); stroke-width: 1; stroke-dasharray: 4 3; }
+.tb-target { stroke: var(--bullish); stroke-width: 1; stroke-dasharray: 4 3; }
+.tb-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 0.86rem; }
+.tb-checks li { display: flex; gap: 8px; color: var(--text-muted); }
+.tb-checks li.on { color: var(--text-primary); }
+.tb-checks li span:first-child { width: 1em; flex: none; }
+.tb-checks li.on span:first-child { color: var(--bullish); }

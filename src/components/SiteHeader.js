@@ -1,11 +1,12 @@
 import Link from 'next/link';
-import { IconBarChart, IconCalendar, IconLayers, IconLevels, IconMark } from '@/components/Icons';
+import { IconBarChart, IconCalendar, IconLayers, IconLevels, IconMark, IconTrendUp } from '@/components/Icons';
 
 const TOOLS = [
   { href: '/', label: 'Daily & Weekly Predictor', short: 'Predictor', Icon: IconCalendar },
   { href: '/flow', label: 'Order Flow', short: 'Flow', Icon: IconBarChart },
+  { href: '/breakouts', label: 'Trend Breaks', short: 'Trends', Icon: IconTrendUp },
   { href: '/ranges', label: 'Range Breaks', short: 'Ranges', Icon: IconLevels },
-  { href: '/ema-vwap', label: 'EMA × VWAP Coin Finder', short: 'EMA × VWAP', Icon: IconLayers, IconLevels, IconMark },
+  { href: '/ema-vwap', label: 'EMA × VWAP Coin Finder', short: 'EMA × VWAP', Icon: IconLayers },
 ];
 
 export default function SiteHeader({ active, children }) {

@@ -1,10 +1,9 @@
-import { fetchCandles } from './candleSources.js';
+import { STEP_MS, fetchCandles } from './candleSources.js';
 import { RANGE_COINS } from './rangeCoins.js';
 import { MAX_AGE, findBreak } from './rangeEngine.js';
 
 const WORKERS = 20;
 const BARS = 200;
-const STEP_MS = { '15m': 900000, '1h': 3600000 };
 /** Candles shown before the range on the small chart */
 const LEAD = 8;
 

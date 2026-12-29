@@ -1,5 +1,11 @@
 /** Reads candles from several exchanges in one shape: oldest first, volume in dollars. */
-const STEP_MS = { '15m': 900000, '1h': 3600000 };
+export const STEP_MS = { '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
+/** Exchange names for our timeframes, where they differ */
+const NAMES = {
+  okx: { '1h': '1H', '4h': '4H', '1d': '1Dutc' },
+  kucoin: { '15m': '15min', '1h': '1hour', '4h': '4hour', '1d': '1day' },
+  bitget: { '15m': '15min', '1d': '1Dutc' },
+};
 const bar = (t, o, h, l, c, v) => ({ t: +t, o: +o, h: +h, l: +l, c: +c, v: +v });
 const binance = (host) => ({
   url: (base, tf, n) => `${host}/api/v3/klines?symbol=${encodeURIComponent(base)}USDT&interval=${tf}&limit=${n}`,
@@ -9,7 +15,7 @@ const binance = (host) => ({
 export const SOURCES = {
   binance: [binance('https://data-api.binance.vision'), binance('https://api.binance.com')],
   okx: [{
-    url: (base, tf, n) => `https://www.okx.com/api/v5/market/candles?instId=${base}-USDT&bar=${tf === '1h' ? '1H' : tf}&limit=${n}`,
+    url: (base, tf, n) => `https://www.okx.com/api/v5/market/candles?instId=${base}-USDT&bar=${NAMES.okx[tf] ?? tf}&limit=${n}`,
     read: (d) => d.data.map((k) => bar(k[0], k[1], k[2], k[3], k[4], k[7])),
   }],
   gate: [{
@@ -18,11 +24,11 @@ export const SOURCES = {
   }],
   kucoin: [{
     url: (base, tf, n, now) =>
-      `https://api.kucoin.com/api/v1/market/candles?symbol=${base}-USDT&type=${tf === '1h' ? '1hour' : '15min'}&startAt=${Math.floor((now - n * STEP_MS[tf]) / 1000)}&endAt=${Math.floor(now / 1000)}`,
+      `https://api.kucoin.com/api/v1/market/candles?symbol=${base}-USDT&type=${NAMES.kucoin[tf]}&startAt=${Math.floor((now - n * STEP_MS[tf]) / 1000)}&endAt=${Math.floor(now / 1000)}`,
     read: (d) => d.data.map((k) => bar(k[0] * 1000, k[1], k[3], k[4], k[2], k[6])),
   }],
   bitget: [{
-    url: (base, tf, n) => `https://api.bitget.com/api/v2/spot/market/candles?symbol=${base}USDT&granularity=${tf === '1h' ? '1h' : '15min'}&limit=${n}`,
+    url: (base, tf, n) => `https://api.bitget.com/api/v2/spot/market/candles?symbol=${base}USDT&granularity=${NAMES.bitget[tf] ?? tf}&limit=${n}`,
     read: (d) => d.data.map((k) => bar(k[0], k[1], k[2], k[3], k[4], k[6])),
   }],
   whitebit: [{
@@ -31,8 +37,12 @@ export const SOURCES = {
   }],
 };
 
-/** Tries each exchange in turn. Returns { source, bars } or null when none has enough candles. */
-export async function fetchCandles(coin, tf, count, now) {
+/**
+ * Tries each exchange in turn. Returns { source, bars } or null when none has enough candles.
+ * With `least`, a shorter history is accepted once every exchange has been tried (new listings).
+ */
+export async function fetchCandles(coin, tf, count, now, least = Infinity) {
+  let longest = null;
   for (const source of coin.sources) {
     for (const { url, read } of SOURCES[source]) {
       try {
@@ -40,11 +50,13 @@ export async function fetchCandles(coin, tf, count, now) {
         if (!res.ok) continue;
         const bars = read(await res.json()).sort((a, b) => a.t - b.t);
         // An old last candle means the pair stopped trading there
-        if (bars.length >= count / 2 && now - bars[bars.length - 1].t < 4 * STEP_MS[tf]) return { source, bars };
+        if (!bars.length || now - bars[bars.length - 1].t >= 4 * STEP_MS[tf]) continue;
+        if (bars.length >= count / 2) return { source, bars };
+        if (bars.length >= least && bars.length > (longest?.bars.length ?? 0)) longest = { source, bars };
       } catch {
         // Try the next one
       }
     }
   }
-  return null;
+  return longest;
 }
