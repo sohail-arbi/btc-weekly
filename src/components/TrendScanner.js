@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Choice, EXCHANGES, fmtAgo, fmtPrice, fmtVolume, useScan } from '@/components/scanShared';
 import SiteHeader from '@/components/SiteHeader';
 
-const DEFAULTS = { tf: 'all', side: 'all', stage: 'all', levels: 2, volume: 0 };
+const DEFAULTS = { tf: 'all', side: 'all', stage: 'all', levels: 2, candle: 'all', volume: 0 };
 const REFRESH_MS = 180000;
 const W = 320;
 const H = 170;
@@ -59,7 +59,7 @@ function TrendCard({ item, now }) {
       <header>
         <div>
           <strong>{item.base}/USDT</strong>
-          <small> {item.tf}, {fmtVolume(item.dayVolume)} a day on {exchange}</small>
+          <small> {item.tf}, {fmtVolume(item.dayVolume)} a day{item.bybit ? ' on Bybit' : ''}</small>
         </div>
         <a href={chart} target="_blank" rel="noopener noreferrer">Chart</a>
       </header>
@@ -79,7 +79,7 @@ function TrendCard({ item, now }) {
         <div><dt>Target, trend start</dt><dd>{fmtPrice(item.target)} <small>({item.rr.toFixed(1)}R)</small></dd></div>
       </dl>
       <small className="scan-foot">
-        Broke {fmtAgo(now - item.brokeAt)}. Trendline touched {item.touches} times.
+        Broke {fmtAgo(now - item.brokeAt)} with a {item.strongBreak ? 'strong' : 'weak'} candle. Candles from {exchange}. Trendline touched {item.touches} times.
         {item.pocHits > 0 && ` POC in the order block on ${item.pocHits} of 4 ranges.`}
         {item.fibs.length > 0 && ` Fib ${item.fibs.join(', ')} too.`}
       </small>
@@ -102,6 +102,7 @@ export default function TrendScanner() {
         (filters.stage === 'all' || i.stage === filters.stage) &&
         i.levels.length >= filters.levels &&
         i.dayVolume >= filters.volume &&
+        (filters.candle === 'all' || i.strongBreak) &&
         (!q || `${i.base}usdt ${i.former ?? ''}`.toLowerCase().includes(q))
     );
   }, [data, filters, query]);
@@ -116,14 +117,15 @@ export default function TrendScanner() {
               <h1 className="wk-head">Trend breaks</h1>
               <p className="wk-sub">
                 Bybit coins, plus the ones on your list, that broke the trendline of a steep trend and have at least 2 levels stacked around the entry order block.
-                Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA. They are below the current price for longs and above it for shorts.
+                Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA. They are below the current price for longs and above it for shorts. Coins under $1M a day and charts with dead candles, giant wicks or gaps are left out.
               </p>
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['1h', '1h'], ['4h', '4h']]} value={filters.tf} onChange={set('tf')} />
                 <Choice label="Direction" options={[['all', 'Both'], ['long', 'Long'], ['short', 'Short']]} value={filters.side} onChange={set('side')} />
                 <Choice label="Stage" options={[['all', 'All'], ['broke', 'Waiting for pullback'], ['zone', 'Reached zone']]} value={filters.stage} onChange={set('stage')} />
                 <Choice label="Levels at the order block" options={[[2, '2 or more'], [3, '3 or more']]} value={filters.levels} onChange={set('levels')} />
-                <Choice label="Daily volume" options={[[0, 'Any'], [1e6, '$1M+'], [1e7, '$10M+']]} value={filters.volume} onChange={set('volume')} />
+                <Choice label="Break candle" options={[['all', 'Any'], ['strong', 'Strong']]} value={filters.candle} onChange={set('candle')} />
+                <Choice label="Daily volume" options={[[0, '$1M+'], [5e6, '$5M+'], [1e7, '$10M+']]} value={filters.volume} onChange={set('volume')} />
                 <label className="scan-choice">
                   <span>Search</span>
                   <input type="search" value={query} placeholder="BTC, BNB, LINK" onChange={(e) => setQuery(e.target.value)} />
@@ -139,7 +141,7 @@ export default function TrendScanner() {
                 ) : (
                   <>
                     <div className="loading-spinner" />
-                    <p>Scanning every Bybit coin on 1h and 4h. This can take 20 seconds...</p>
+                    <p>Scanning every Bybit coin on 1h and 4h. This can take 10 seconds...</p>
                   </>
                 )}
               </div>
@@ -147,7 +149,7 @@ export default function TrendScanner() {
             {data && (
               <>
                 <p className="wk-sub scan-count">
-                  <strong>{items.length} {items.length === 1 ? 'setup' : 'setups'}</strong>, most levels first. Scanned {data.coins} coins at{' '}
+                  <strong>{items.length} {items.length === 1 ? 'setup' : 'setups'}</strong>, most levels first. Scanned the {data.coins} of {data.total} coins with enough volume at{' '}
                   {new Date(data.scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, updates every 3 minutes.
                 </p>
                 {items.length ? (
@@ -156,7 +158,7 @@ export default function TrendScanner() {
                   </div>
                 ) : (
                   <div className="wk-card wk-state">
-                    <p>No coin matches right now.</p>
+                    <p>No coin passes every rule right now. New ones appear as candles close.</p>
                     <button type="button" className="wk-btn" onClick={() => { setFilters(DEFAULTS); setQuery(''); }}>Reset filters</button>
                   </div>
                 )}

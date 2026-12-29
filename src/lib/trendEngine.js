@@ -202,3 +202,37 @@ export function levelsAround(levels, found, normalDay, price) {
       return true;
     });
 }
+
+/**
+ * Whether a chart is made of proper candles: hardly any dead ones, bodies rather than only wicks,
+ * no wick that dwarfs everything else, and no jumps between one candle and the next.
+ */
+export function hasCleanCandles(bars) {
+  const ranges = bars.map((b) => b.h - b.l);
+  const normal = median(ranges);
+  if (!(normal > 0)) return false;
+  let dead = 0;
+  let bodies = 0;
+  let longestWick = 0;
+  let jumps = 0;
+  bars.forEach((b, i) => {
+    if (b.h === b.l || b.o === b.c) dead++;
+    bodies += Math.abs(b.c - b.o);
+    longestWick = Math.max(longestWick, b.h - Math.max(b.o, b.c), Math.min(b.o, b.c) - b.l);
+    if (i) jumps += Math.abs(b.o - bars[i - 1].c);
+  });
+  return (
+    dead <= 0.1 * bars.length &&
+    bodies >= 0.35 * ranges.reduce((a, b) => a + b, 0) &&
+    longestWick <= 6 * normal &&
+    jumps <= 0.2 * normal * bars.length
+  );
+}
+
+/** A break candle that is mostly body and closes near its end */
+export function isStrongCandle(bar, side) {
+  const range = bar.h - bar.l;
+  if (!(range > 0)) return false;
+  const close = side === 'long' ? bar.c - bar.l : bar.h - bar.c;
+  return Math.abs(bar.c - bar.o) >= 0.5 * range && close >= 0.7 * range;
+}

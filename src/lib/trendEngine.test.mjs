@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { breakAt, findTrendBreak, levelsAround, pointOfControl } from './trendEngine.js';
+import { breakAt, findTrendBreak, hasCleanCandles, isStrongCandle, levelsAround, pointOfControl } from './trendEngine.js';
 
 /** Quiet, then a zigzag that falls 0.5 a candle and touches its line every 10 candles, then a break up */
 function fallingTrend() {
@@ -61,4 +61,20 @@ test('levels count when they are in or very close to the order block, and the sa
   // Only support below the current price for a long, only resistance above it for a short
   assert.deepEqual(names('long', 106), ['4h EMA 200', 'W']);
   assert.deepEqual(names('short', 106), ['Q']);
+});
+
+test('charts with dead candles, giant wicks or gaps are not clean', () => {
+  const good = Array.from({ length: 60 }, (_, i) => ({ o: 100 + (i % 2), c: 101 - (i % 2), h: 101.3, l: 99.7 }));
+  const change = (every, fn) => good.map((b, i) => (i % every === 0 ? { ...b, ...fn(b) } : b));
+  assert.equal(hasCleanCandles(good), true);
+  assert.equal(hasCleanCandles(change(5, () => ({ o: 100, c: 100, h: 100, l: 100 }))), false);
+  assert.equal(hasCleanCandles(change(50, () => ({ h: 115 }))), false);
+  assert.equal(hasCleanCandles(good.map((b) => ({ ...b, h: 104, l: 97 }))), false);
+  assert.equal(hasCleanCandles(good.map((b, i) => ({ o: b.o + (i % 2) * 3, c: b.c + (i % 2) * 3, h: b.h + (i % 2) * 3, l: b.l + (i % 2) * 3 }))), false);
+});
+
+test('a strong break candle is mostly body and closes near its end', () => {
+  assert.equal(isStrongCandle({ o: 1, c: 9, h: 10, l: 0 }, 'long'), true);
+  assert.equal(isStrongCandle({ o: 1, c: 9, h: 10, l: 0 }, 'short'), false);
+  assert.equal(isStrongCandle({ o: 8, c: 9, h: 10, l: 0 }, 'long'), false);
 });

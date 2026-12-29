@@ -5,7 +5,7 @@
 import { SNAPSHOT } from './bybitSnapshot.js';
 
 const LIST_URL = 'https://api.coingecko.com/api/v3/derivatives/exchanges/bybit?include_tickers=unexpired';
-const KEEP_MS = 12 * 3600000;
+const KEEP_MS = 3600000;
 const PEGGED = new Set(['USDC', 'USDE', 'USD1', 'USDEX']);
 /** Bybit's own names for coins that others list differently */
 const ALIAS = { RAYDIUM: 'RAY', PUMPFUN: 'PUMP', RONIN: 'RON', LUNA2: 'LUNA', SKYAI1: 'SKYAI' };
@@ -61,7 +61,7 @@ export function matchMarkets(base, price, markets) {
   return [...good, ...rest].slice(0, 2).map(({ source, symbol, scale }) => ({ source, symbol, scale }));
 }
 
-/** Reads the live list. Returns { coins: [{ base, markets }], unmatched: [base] } */
+/** Reads the live list. Returns { coins: [{ base, volume, markets }], unmatched: [base] }, volume being dollars a day on Bybit */
 export async function buildBybitCoins() {
   const entries = Object.entries(MARKETS);
   const [list, ...books] = await Promise.all([
@@ -79,7 +79,7 @@ export async function buildBybitCoins() {
     // `last` is rounded too hard for coins below a cent, so work the price out from the volume
     const price = t.h24_volume > 0 ? t.converted_volume.usd / t.h24_volume : t.last;
     const found = matchMarkets(t.base, price, markets);
-    if (found.length) coins.push({ base: t.base, markets: found });
+    if (found.length) coins.push({ base: t.base, volume: Math.round(t.converted_volume.usd), markets: found });
     else unmatched.push(t.base);
   }
   return { coins, unmatched };
@@ -87,7 +87,7 @@ export async function buildBybitCoins() {
 
 let kept = null;
 
-/** The live list, refreshed every 12 hours, or the saved one when it cannot be read */
+/** The live list, refreshed every hour, or the saved one when it cannot be read */
 export async function getBybitCoins(now) {
   if (kept && now - kept.at < KEEP_MS) return kept.coins;
   try {
@@ -97,6 +97,6 @@ export async function getBybitCoins(now) {
     return coins;
   } catch (err) {
     console.error('[bybit coins]', err?.message);
-    return kept?.coins ?? SNAPSHOT.map(([base, markets]) => ({ base, markets: markets.map(([source, symbol, scale]) => ({ source, symbol, scale })) }));
+    return kept?.coins ?? SNAPSHOT.map(([base, volume, markets]) => ({ base, volume, markets: markets.map(([source, symbol, scale]) => ({ source, symbol, scale })) }));
   }
 }

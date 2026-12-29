@@ -37,5 +37,5 @@ test('Bybit contracts are matched by name, size and price', () => {
 
 test('the saved Bybit list is usable', () => {
   assert.ok(SNAPSHOT.length > 400);
-  for (const [base, markets] of SNAPSHOT) for (const [source] of markets) assert.ok(SOURCES[source], `${base}: ${source}`);
+  for (const [base, , markets] of SNAPSHOT) for (const [source] of markets) assert.ok(SOURCES[source], `${base}: ${source}`);
 });
