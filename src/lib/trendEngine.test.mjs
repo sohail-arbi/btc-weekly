@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { breakAt, findCleanMove, findTrendBreak, hasCleanCandles, isStrongCandle, levelsAround, pointOfControl } from './trendEngine.js';
+import { breakAt, findCleanMove, findTrendBreak, hasCleanCandles, isCleanSetup, isStrongCandle, levelsAround, pointOfControl } from './trendEngine.js';
 
 /** Quiet, then a zigzag that falls 0.5 a candle and touches its line every 10 candles, then a break up */
 function fallingTrend() {
@@ -101,4 +101,20 @@ test('a clean move keeps going after the break; hanging around it is not one', (
   assert.equal(findCleanMove(moved.map(flip), 20)?.side, 'short');
   assert.equal(findCleanMove(add(bars, [0.3, -0.2, 0.4, 0, 0.3, -0.1, 0.2, 6].map((d) => from + d)), 20), null);
   assert.equal(findCleanMove(add(bars, [4, 8, 12, 6, 3].map((d) => from + d)), 20), null);
+});
+
+test('a clean setup breaks, moves away and comes back straight; drifting at the block is not clean', () => {
+  const bars = fallingTrend();
+  const add = (closes) => closes.reduce((out, c) => {
+    const o = out.at(-1).c;
+    return [...out, { t: out.length, o, c, h: Math.max(o, c) + 0.3, l: Math.min(o, c) - 0.3, v: 10 }];
+  }, bars);
+  const { entry, at } = findTrendBreak(bars, 10);
+  const judge = (list) => isCleanSetup(list, breakAt(list, at, 'long'));
+  assert.equal(judge(bars), true); // still moving away
+  assert.equal(judge(add([entry + 5, entry - 0.1])), true);
+  assert.equal(judge(add([entry + 5, entry - 0.1, ...Array(10).fill(entry + 0.1)])), false);
+  assert.equal(judge(add([entry + 9, entry + 5, entry + 10, entry + 4, entry + 11, entry + 5, entry + 10, entry + 4, entry + 9, entry - 0.1])), false);
+  const mirror = add([entry + 5, entry - 0.1]).map(flip);
+  assert.equal(isCleanSetup(mirror, breakAt(mirror, at, 'short')), true);
 });

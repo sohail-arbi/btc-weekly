@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Choice, EXCHANGES, fmtAgo, fmtPrice, fmtVolume, useScan } from '@/components/scanShared';
 import SiteHeader from '@/components/SiteHeader';
 
-const DEFAULTS = { tf: 'all', side: 'all', stage: 'all', levels: 2, candle: 'all', volume: 0 };
+const DEFAULTS = { tf: 'all', side: 'all', stage: 'all', action: 'clean', levels: 2, candle: 'all', volume: 0 };
 const REFRESH_MS = 180000;
 const W = 320;
 const H = 170;
@@ -138,7 +138,7 @@ export default function TrendScanner() {
       (i) =>
         (filters.tf === 'all' || i.tf === filters.tf) &&
         (filters.side === 'all' || i.side === filters.side) &&
-        (clean || ((filters.stage === 'all' || i.stage === filters.stage) && i.levels.length >= filters.levels)) &&
+        (clean || ((filters.stage === 'all' || i.stage === filters.stage) && i.levels.length >= filters.levels && (filters.action === 'all' || i.clean))) &&
         i.dayVolume >= filters.volume &&
         (filters.candle === 'all' || i.strongBreak) &&
         (!q || `${i.base}usdt ${i.former ?? ''}`.toLowerCase().includes(q))
@@ -156,7 +156,7 @@ export default function TrendScanner() {
               <div className="wk-toggle" role="group" aria-label="Section" style={{ margin: '4px 0 12px' }}>
                 {[['levels', 'Order block + levels'], ['clean', 'Clean breakouts']].map(([id, text]) => (
                   <button key={id} type="button" className={`analog-btn-toggle${id === section ? ' active' : ''}`} aria-pressed={id === section} onClick={() => setSection(id)}>
-                    {text}{data ? ` (${(id === 'clean' ? data.moves : data.items).length})` : ''}
+                    {text}{data ? ` (${(id === 'clean' ? data.moves : data.items.filter((i) => i.clean)).length})` : ''}
                   </button>
                 ))}
               </div>
@@ -167,13 +167,14 @@ export default function TrendScanner() {
               ) : (
                 <p className="wk-sub">
                   Bybit coins, plus the ones on your list, that broke the trendline of a steep trend and have at least 2 levels stacked around the entry order block.
-                  Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA. They are below the current price for longs and above it for shorts. Circles mark the taps on the trendline, at least 2 after its start. Charts with dead candles, giant wicks or gaps are left out.
+                  Gold is the order block. Blue lines are the levels: weekly, monthly, quarterly or yearly VWAP, or the 4h or 1D 200 EMA. They are below the current price for longs and above it for shorts. Circles mark the taps on the trendline, at least 2 after its start. Clean means a solid break candle, a straight move away and a straight pullback, without drifting around the block. Charts with dead candles, giant wicks or gaps are left out.
                 </p>
               )}
               <div className="scan-filters">
                 <Choice label="Timeframe" options={[['all', 'Both'], ['1h', '1h'], ['4h', '4h']]} value={filters.tf} onChange={set('tf')} />
                 <Choice label="Direction" options={[['all', 'Both'], ['long', 'Long'], ['short', 'Short']]} value={filters.side} onChange={set('side')} />
                 {!clean && <Choice label="Stage" options={[['all', 'All'], ['broke', 'Waiting for pullback'], ['zone', 'Reached zone']]} value={filters.stage} onChange={set('stage')} />}
+                {!clean && <Choice label="Price action" options={[['clean', 'Clean only'], ['all', 'All']]} value={filters.action} onChange={set('action')} />}
                 {!clean && <Choice label="Levels at the order block" options={[[2, '2 or more'], [3, '3 or more']]} value={filters.levels} onChange={set('levels')} />}
                 <Choice label="Break candle" options={[['all', 'Any'], ['strong', 'Strong']]} value={filters.candle} onChange={set('candle')} />
                 <Choice label="Daily volume" options={[[0, 'Any'], [1e6, '$1M+'], [5e6, '$5M+'], [1e7, '$10M+']]} value={filters.volume} onChange={set('volume')} />
@@ -218,7 +219,7 @@ export default function TrendScanner() {
 {' '}
                   {clean
                     ? 'These moves have already started. Tested on 60 coins over 3 years, joining them late was close to break-even, and lost money on 1h longs.'
-                    : 'This finds setups, it does not rate them. Tested on 60 coins over 3 years, this rule lost money on 1h longs and did best on 4h, but it is not proven.'}{' '}
+                    : 'This finds setups, it does not rate them. Tested on 60 coins over 3 years, this rule lost money on 1h longs and did best on 4h, but it is not proven. Showing clean price action only did not improve the results.'}{' '}
                   Not financial advice.
                 </p>
               </>

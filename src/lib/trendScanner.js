@@ -2,7 +2,7 @@ import { getBybitCoins, splitContract } from './bybitCoins.js';
 import { DAILY_CAP, STEP_MS, fetchCandles } from './candleSources.js';
 import { VWAP_ANCHORS, calculateEMASeries, computeAnchoredVwap, getVwapAnchorTimestamps, typicalRange } from './confluenceEngine.js';
 import { RANGE_COINS } from './rangeCoins.js';
-import { MIN_LEVELS, TREND_MAX_AGE, findCleanMove, findExtras, findTrendBreak, hasCleanCandles, isStrongCandle, levelsAround } from './trendEngine.js';
+import { MIN_LEVELS, TREND_MAX_AGE, findCleanMove, findExtras, findTrendBreak, hasCleanCandles, isCleanSetup, isStrongCandle, levelsAround } from './trendEngine.js';
 
 const WORKERS = 40;
 /** Candles judged for quality, up to the current one */
@@ -94,6 +94,7 @@ async function scanCoin(coin, now) {
     return [{
       ...base,
       stage: found.stage,
+      clean: isCleanSetup(bars, found),
       zone: found.zone,
       entry: found.entry,
       stop: found.stop,

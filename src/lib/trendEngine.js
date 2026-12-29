@@ -236,7 +236,7 @@ export function isStrongCandle(bar, side) {
   const range = bar.h - bar.l;
   if (!(range > 0)) return false;
   const close = side === 'long' ? bar.c - bar.l : bar.h - bar.c;
-  return Math.abs(bar.c - bar.o) >= 0.5 * range && close >= 0.7 * range;
+  return Math.abs(bar.c - bar.o) >= 0.5 * range && close >= 0.6 * range;
 }
 
 const MOVE_MIN = 2; // normal candles travelled past the close of the break candle
@@ -276,4 +276,41 @@ export function findCleanMove(bars, maxAge, finished = bars.length) {
     }
   }
   return null;
+}
+
+/** Net distance between two closes as a share of all the ground covered on the way */
+function straightness(bars, a, b) {
+  let travelled = 0;
+  for (let k = a + 1; k <= b; k++) travelled += Math.abs(bars[k].c - bars[k - 1].c);
+  return travelled > 0 ? Math.abs(bars[b].c - bars[a].c) / travelled : 0;
+}
+
+/**
+ * Whether an order block setup looks clean from the break to now:
+ * a solid break candle, a straight move away from the block, a straight way back to it,
+ * and no hanging around or closing through it once price is there.
+ */
+export function isCleanSetup(bars, found) {
+  const long = found.side === 'long';
+  const b = found.side === 'short' ? bars.map(flip) : bars;
+  const edge = long ? found.entry : -found.entry;
+  const far = long ? found.zone[0] : -found.zone[1];
+  const at = found.at;
+  const back = found.stage === 'broke' ? null : found.stageAt;
+
+  if (!isStrongCandle(b[at], 'long')) return false;
+
+  // The furthest candle before price came back, or so far
+  let peak = at;
+  for (let k = at; k < (back ?? b.length); k++) if (b[k].h > b[peak].h) peak = k;
+  if (b[peak].h - edge < 1.25 * found.candle || straightness(b, at - 1, peak) < 0.5) return false;
+  if (back === null) return true;
+  if (back <= peak || straightness(b, peak, back) < 0.4) return false;
+
+  let hanging = 0;
+  for (let k = back; k < b.length; k++) {
+    if (b[k].c < far) return false;
+    if (b[k].c <= edge + 0.5 * found.candle) hanging++;
+  }
+  return hanging <= 6;
 }
